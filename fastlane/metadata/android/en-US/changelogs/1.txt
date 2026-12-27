@@ -1,0 +1,1 @@
+The first release: draw a circuit or paste a netlist, simulate it with ngspice on the phone, and read waveforms, Bode plots and operating points.
