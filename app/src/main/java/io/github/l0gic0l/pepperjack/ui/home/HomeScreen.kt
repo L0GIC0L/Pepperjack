@@ -5,7 +5,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.DeveloperBoard
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.runtime.Composable
@@ -16,6 +15,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.l0gic0l.pepperjack.AppContainer
 import io.github.l0gic0l.pepperjack.data.Settings
+import io.github.l0gic0l.pepperjack.ui.motion.NavigationIcon
+import io.github.l0gic0l.pepperjack.ui.motion.ScreenChange
 
 private enum class HomeTab(val label: String, val icon: ImageVector) {
     CIRCUITS("Circuits", Icons.Outlined.DeveloperBoard),
@@ -46,16 +47,18 @@ fun HomeScreen(
                         if (tab == item) settingsPage = null
                         tab = item
                     },
-                    icon = { Icon(item.icon, contentDescription = null) },
+                    icon = { NavigationIcon(item.icon, tab == item, turn = if (item == HomeTab.SETTINGS) 90f else 0f) },
                     label = { Text(item.label) },
                 )
             }
         },
     ) {
-        when (tab) {
-            HomeTab.CIRCUITS -> CircuitsScreen(container, onOpenCircuit)
-            HomeTab.MODELS -> ModelsScreen(container, onEditSymbol, onBrowseOnline)
-            HomeTab.SETTINGS -> SettingsScreen(container, settings, settingsPage, onOpen = { settingsPage = it })
+        ScreenChange(tab) { shown ->
+            when (shown) {
+                HomeTab.CIRCUITS -> CircuitsScreen(container, onOpenCircuit)
+                HomeTab.MODELS -> ModelsScreen(container, onEditSymbol, onBrowseOnline)
+                HomeTab.SETTINGS -> SettingsScreen(container, settings, settingsPage, onOpen = { settingsPage = it })
+            }
         }
     }
 }

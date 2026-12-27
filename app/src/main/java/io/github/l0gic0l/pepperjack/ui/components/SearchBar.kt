@@ -20,6 +20,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -36,6 +38,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.l0gic0l.pepperjack.ui.motion.pressScale
 import io.github.l0gic0l.pepperjack.ui.theme.corner
@@ -93,5 +96,36 @@ fun SearchBar(query: String, hint: String, onChange: (String) -> Unit, onClose: 
         },
         windowInsets = appBarInsets,
         colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),
+    )
+}
+
+/** A search field that sits on a page, over the list it narrows down. */
+@Composable
+fun SearchField(
+    query: String,
+    hint: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    container: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    onSearch: (() -> Unit)? = null,
+) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    TextField(
+        value = query,
+        onValueChange = onChange,
+        placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+        trailingIcon = {
+            if (query.isNotEmpty()) IconButton(onClick = { onChange("") }) { Icon(Icons.Default.Close, contentDescription = "Clear search") }
+        },
+        singleLine = true,
+        shape = corner(28.dp),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = container, unfocusedContainerColor = container,
+            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+        ),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { if (onSearch != null) onSearch() else keyboard?.hide() }),
+        modifier = modifier.fillMaxWidth(),
     )
 }

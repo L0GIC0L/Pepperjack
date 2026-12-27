@@ -6,24 +6,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.ChangeHistory
-import androidx.compose.material.icons.outlined.Clear
-import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.ElectricalServices
-import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.Memory
-import androidx.compose.material.icons.outlined.Power
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.SettingsInputComponent
-import androidx.compose.material.icons.outlined.Speed
-import androidx.compose.material.icons.outlined.Waves
-import androidx.compose.material3.FilterChip
-import androidx.compose.ui.graphics.vector.ImageVector
-import io.github.l0gic0l.pepperjack.data.ExampleCategory
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -36,46 +22,50 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.ChangeHistory
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeveloperBoard
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ElectricalServices
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.IosShare
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Power
 import androidx.compose.material.icons.outlined.Schema
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SettingsInputComponent
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.UploadFile
+import androidx.compose.material.icons.outlined.Waves
 import androidx.compose.material3.AlertDialog
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.lazy.grid.LazyGridScope
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.Density
-import io.github.l0gic0l.pepperjack.ui.adaptive.LocalScreenSettled
-import io.github.l0gic0l.pepperjack.ui.adaptive.currentFold
-import io.github.l0gic0l.pepperjack.ui.adaptive.splitAt
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -94,28 +84,46 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.l0gic0l.pepperjack.AppContainer
+import io.github.l0gic0l.pepperjack.data.ExampleCategory
 import io.github.l0gic0l.pepperjack.data.Examples
 import io.github.l0gic0l.pepperjack.model.Circuit
 import io.github.l0gic0l.pepperjack.model.CircuitKind
 import io.github.l0gic0l.pepperjack.spice.Netlister
-import io.github.l0gic0l.pepperjack.ui.common.clickableRow
+import io.github.l0gic0l.pepperjack.ui.adaptive.LocalScreenSettled
+import io.github.l0gic0l.pepperjack.ui.adaptive.currentFold
+import io.github.l0gic0l.pepperjack.ui.adaptive.splitAt
 import io.github.l0gic0l.pepperjack.ui.common.importNetlist
 import io.github.l0gic0l.pepperjack.ui.common.writeText
+import io.github.l0gic0l.pepperjack.ui.components.SearchField
+import io.github.l0gic0l.pepperjack.ui.expressive.Badge
+import io.github.l0gic0l.pepperjack.ui.expressive.EmptyNotice
+import io.github.l0gic0l.pepperjack.ui.expressive.ShapeBadge
+import io.github.l0gic0l.pepperjack.ui.expressive.StackRow
+import io.github.l0gic0l.pepperjack.ui.expressive.arriving
+import io.github.l0gic0l.pepperjack.ui.motion.pressScale
 import io.github.l0gic0l.pepperjack.ui.schematic.drawSchematicPreview
 import io.github.l0gic0l.pepperjack.ui.theme.LocalCircuitColors
+import io.github.l0gic0l.pepperjack.ui.theme.corner
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CircuitsScreen(container: AppContainer, onOpenCircuit: (String) -> Unit) {
     val context = LocalContext.current
@@ -149,8 +157,8 @@ fun CircuitsScreen(container: AppContainer, onOpenCircuit: (String) -> Unit) {
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            LargeTopAppBar(
-                title = { Text("Pepperjack") },
+            MediumFlexibleTopAppBar(
+                title = { Text("Pepperjack", fontWeight = FontWeight.Bold) },
                 actions = {
                     IconButton(onClick = { importLauncher.launch(arrayOf("*/*")) }) {
                         Icon(Icons.Outlined.UploadFile, contentDescription = "Import netlist")
@@ -171,8 +179,9 @@ fun CircuitsScreen(container: AppContainer, onOpenCircuit: (String) -> Unit) {
             EmptyCircuits(Modifier.padding(padding), onNew = { showNewSheet = true })
         } else {
             CircuitGrid(PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding(), bottom = 96.dp)) {
-                items(circuits, key = { it.id }) { circuit ->
+                itemsIndexed(circuits, key = { _, it -> it.id }) { i, circuit ->
                     CircuitCard(
+                        modifier = Modifier.animateItem().arriving(i),
                         circuit = circuit,
                         onOpen = { onOpenCircuit(circuit.id) },
                         onRename = { renaming = circuit },
@@ -268,32 +277,17 @@ internal fun netlistText(circuit: Circuit): String =
 
 @Composable
 private fun EmptyCircuits(modifier: Modifier, onNew: () -> Unit) {
-    Column(
-        modifier = modifier.fillMaxSize().padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(
-            Icons.Outlined.DeveloperBoard,
-            contentDescription = null,
-            modifier = Modifier.size(72.dp),
-            tint = MaterialTheme.colorScheme.primary,
-        )
-        Spacer(Modifier.height(16.dp))
-        Text("No circuits yet", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(8.dp))
-        Text(
+    Box(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 72.dp), contentAlignment = Alignment.Center) {
+        EmptyNotice(
+            Icons.Outlined.DeveloperBoard, "No circuits yet",
             "Draw a schematic, paste a SPICE netlist, or open one of the examples to see ngspice at work.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(max = 420.dp),
-        )
-        Spacer(Modifier.height(24.dp))
-        FilledTonalButton(onClick = onNew) {
-            Icon(Icons.Outlined.School, contentDescription = null)
-            Spacer(Modifier.size(8.dp))
-            Text("Start from an example")
+            Modifier.widthIn(max = 460.dp),
+        ) {
+            Button(onClick = onNew, modifier = Modifier.height(48.dp)) {
+                Icon(Icons.Outlined.School, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(8.dp))
+                Text("Start from an example")
+            }
         }
     }
 }
@@ -306,12 +300,18 @@ private fun CircuitCard(
     onDuplicate: () -> Unit,
     onExport: () -> Unit,
     onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalCircuitColors.current
-    Card(onClick = onOpen, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+    val press = remember { MutableInteractionSource() }
+    Card(
+        onClick = onOpen, modifier = modifier.pressScale(press, 0.97f), shape = corner(28.dp), interactionSource = press,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
         Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerHighest,
-            modifier = Modifier.fillMaxWidth().height(132.dp),
+            shape = corner(22.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 6.dp).height(148.dp),
         ) {
             if (circuit.kind == CircuitKind.SCHEMATIC && circuit.schematic.parts.isNotEmpty()) {
                 Canvas(Modifier.fillMaxSize().padding(8.dp)) { drawSchematicPreview(circuit.schematic, colors, null) }
@@ -333,7 +333,7 @@ private fun CircuitCard(
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 4.dp)) {
             Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
-                Text(circuit.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(circuit.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val kind = if (circuit.kind == CircuitKind.SCHEMATIC) {
                     "Schematic · ${circuit.schematic.parts.size} parts"
                 } else {
@@ -399,47 +399,33 @@ private fun NewCircuitSheet(
                 words.all { w -> w in e.title.lowercase() || w in e.summary.lowercase() || w in e.category.title.lowercase() }
         }
     }
+    // One step from the sheet's own colour, so that the rows stand out on it.
+    val rowColor = MaterialTheme.colorScheme.surfaceContainerHigh
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.testTag(NEW_CIRCUIT_LIST)) {
             item {
-                ListItem(
-                    headlineContent = { Text("Blank schematic") },
-                    supportingContent = { Text("Place parts and wires") },
-                    leadingContent = { Icon(Icons.Outlined.Schema, null) },
-                    modifier = Modifier.clickableRow { onBlank(CircuitKind.SCHEMATIC) },
-                )
-                ListItem(
-                    headlineContent = { Text("Blank netlist") },
-                    supportingContent = { Text("Type or paste SPICE directly") },
-                    leadingContent = { Icon(Icons.AutoMirrored.Outlined.Notes, null) },
-                    modifier = Modifier.clickableRow { onBlank(CircuitKind.NETLIST) },
-                )
-                ListItem(
-                    headlineContent = { Text("Import a file") },
-                    supportingContent = { Text("LTspice .asc schematics, or .cir, .net, .sp and .spice netlists") },
-                    leadingContent = { Icon(Icons.Outlined.UploadFile, null) },
-                    modifier = Modifier.clickableRow(onImport),
-                )
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    StackRow(
+                        0, 3, title = { Text("Blank schematic") }, modifier = Modifier.arriving(0), color = rowColor, subtitle = { Text("Place parts and wires") },
+                        leading = { SheetBadge(Icons.Outlined.Schema, strong = true) }, onClick = { onBlank(CircuitKind.SCHEMATIC) },
+                    )
+                    StackRow(
+                        1, 3, title = { Text("Blank netlist") }, modifier = Modifier.arriving(1), color = rowColor, subtitle = { Text("Type or paste SPICE directly") },
+                        leading = { SheetBadge(Icons.AutoMirrored.Outlined.Notes, strong = true) }, onClick = { onBlank(CircuitKind.NETLIST) },
+                    )
+                    StackRow(
+                        2, 3, title = { Text("Import a file") }, modifier = Modifier.arriving(2), color = rowColor,
+                        subtitle = { Text("LTspice .asc schematics, or .cir, .net, .sp and .spice netlists") },
+                        leading = { SheetBadge(Icons.Outlined.UploadFile, strong = true) }, onClick = onImport,
+                    )
+                }
                 Text(
                     "Examples · ${Examples.all.size}",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(start = 32.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
                 )
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    singleLine = true,
-                    placeholder = { Text("Search examples, e.g. op-amp, 555, filter") },
-                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                    trailingIcon = {
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Clear, contentDescription = "Clear search") }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                )
+                SearchField(query, "Search examples, e.g. op-amp, 555", { query = it }, Modifier.padding(horizontal = 16.dp), container = rowColor)
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -475,30 +461,40 @@ private fun NewCircuitSheet(
                         group.title,
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+                        modifier = Modifier.padding(start = 32.dp, top = 14.dp, bottom = 6.dp).animateItem(),
                     )
                 }
-                items(examples, key = { it.index }) { (index, example) ->
-                    ListItem(
-                        headlineContent = { Text(example.title) },
-                        supportingContent = { Text(example.summary) },
-                        leadingContent = { Icon(example.category.icon(), null) },
-                        trailingContent = if (example.live) {
-                            {
-                                Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.tertiaryContainer) {
-                                    Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Outlined.Bolt, null, Modifier.size(14.dp))
-                                        Text("Live", style = MaterialTheme.typography.labelSmall)
-                                    }
-                                }
-                            }
-                        } else {
-                            null
-                        },
-                        modifier = Modifier.clickableRow { onExample(index) },
+                itemsIndexed(examples, key = { _, it -> it.index }) { i, (index, example) ->
+                    StackRow(
+                        i, examples.size, title = { Text(example.title) }, color = rowColor,
+                        modifier = Modifier.animateItem().padding(start = 16.dp, end = 16.dp, bottom = 2.dp),
+                        subtitle = { Text(example.summary) },
+                        leading = { SheetBadge(example.category.icon()) },
+                        trailing = if (example.live) ({ LiveMark() }) else null,
+                        onClick = { onExample(index) },
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SheetBadge(icon: ImageVector, strong: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    ShapeBadge(
+        icon, if (strong) Badge.COOKIE else Badge.PUFFY,
+        if (strong) colors.primary else colors.primaryContainer, if (strong) colors.onPrimary else colors.onPrimaryContainer, size = 40.dp,
+    )
+}
+
+/** Marks an example made for live mode. */
+@Composable
+private fun LiveMark() {
+    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.tertiaryContainer) {
+        Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Bolt, null, Modifier.size(14.dp))
+            Text("Live", style = MaterialTheme.typography.labelSmall)
         }
     }
 }
