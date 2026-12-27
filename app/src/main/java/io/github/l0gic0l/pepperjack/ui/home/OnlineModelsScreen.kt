@@ -9,34 +9,30 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -61,7 +57,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -70,14 +66,17 @@ import io.github.l0gic0l.pepperjack.data.OnlineModel
 import io.github.l0gic0l.pepperjack.data.OnlineModelIndex
 import io.github.l0gic0l.pepperjack.model.PartKind
 import io.github.l0gic0l.pepperjack.model.PartLibrary
+import io.github.l0gic0l.pepperjack.ui.components.SearchField
 import io.github.l0gic0l.pepperjack.ui.editor.accepts
+import io.github.l0gic0l.pepperjack.ui.expressive.StackRow
+import io.github.l0gic0l.pepperjack.ui.theme.corner
 import io.github.l0gic0l.pepperjack.util.Si
+import java.text.NumberFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.NumberFormat
 
 const val ONLINE_SEARCH = "online-search"
 const val ONLINE_RESULTS = "online-results"
@@ -115,7 +114,7 @@ private fun describe(model: OnlineModel) = when (model.type) {
  * Searches the online model library and downloads files into the user's library.
  * Opened from a part's model picker, [partKind] adds a filter for models that fit it.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun OnlineModelsScreen(container: AppContainer, partKind: String?, onBack: () -> Unit, onEditSymbol: SymbolEditorLauncher) {
     val scope = rememberCoroutineScope()
@@ -172,7 +171,7 @@ fun OnlineModelsScreen(container: AppContainer, partKind: String?, onBack: () ->
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Online models") },
+                title = { Text("Online models", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") }
                 },
@@ -186,20 +185,9 @@ fun OnlineModelsScreen(container: AppContainer, partKind: String?, onBack: () ->
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text("Part number, maker or family") },
-                leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Clear, contentDescription = "Clear the search") }
-                    }
-                },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag(ONLINE_SEARCH),
+            SearchField(
+                query, "Part number, maker or family", { query = it },
+                Modifier.padding(horizontal = 16.dp).testTag(ONLINE_SEARCH), onSearch = { focus.clearFocus() },
             )
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
@@ -217,7 +205,7 @@ fun OnlineModelsScreen(container: AppContainer, partKind: String?, onBack: () ->
                 Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     val error = opened?.exceptionOrNull()
                     if (error == null) {
-                        CircularProgressIndicator()
+                        LoadingIndicator(Modifier.size(64.dp))
                     } else {
                         Text(
                             "Couldn't open the model index: ${error.message ?: error.javaClass.simpleName}",
@@ -228,7 +216,8 @@ fun OnlineModelsScreen(container: AppContainer, partKind: String?, onBack: () ->
                 return@Column
             }
             LazyColumn(
-                contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 16.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = padding.calculateBottomPadding() + 16.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier.fillMaxSize().testTag(ONLINE_RESULTS),
             ) {
                 if (results.models.isEmpty()) {
@@ -236,11 +225,12 @@ fun OnlineModelsScreen(container: AppContainer, partKind: String?, onBack: () ->
                         Intro(loaded, searching = query.isNotBlank() || filter != TypeFilter.ALL || fitsPart) { query = it }
                     }
                 }
-                items(results.models, key = { it.file.path + "/" + it.name }) { model ->
+                itemsIndexed(results.models, key = { _, it -> it.file.path + "/" + it.name }) { i, model ->
                     val copy = loaded.copyOf(model.file, files)
-                    ListItem(
-                        headlineContent = { Text(model.name, fontFamily = FontFamily.Monospace) },
-                        supportingContent = {
+                    StackRow(
+                        i, results.models.size, modifier = Modifier.animateItem(),
+                        title = { Text(model.name, fontFamily = FontFamily.Monospace) },
+                        subtitle = {
                             Column {
                                 Text(
                                     "${describe(model)} · ${model.file.folder}/${model.file.name} · " +
@@ -257,7 +247,7 @@ fun OnlineModelsScreen(container: AppContainer, partKind: String?, onBack: () ->
                                 }
                             }
                         },
-                        trailingContent = {
+                        trailing = {
                             when {
                                 downloading[model.file.path] == true -> CircularProgressIndicator(Modifier.size(24.dp))
                                 copy != null && model.isSubckt -> TextButton(onClick = { onEditSymbol.open(null, copy.name, model.name) }) {
@@ -293,11 +283,11 @@ fun OnlineModelsScreen(container: AppContainer, partKind: String?, onBack: () ->
 private fun Intro(index: OnlineModelIndex, searching: Boolean, onExample: (String) -> Unit) {
     val count = NumberFormat.getIntegerInstance()
     val loading = remember(index) { index.models.count { it.loads } * 100 / index.models.size.coerceAtLeast(1) }
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (searching) {
             Text("No models match.", style = MaterialTheme.typography.bodyLarge)
         }
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+        Card(shape = corner(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
             ListItem(
                 headlineContent = { Text("KiCad-Spice-Library") },
                 supportingContent = {

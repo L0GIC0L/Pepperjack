@@ -1,5 +1,11 @@
 package io.github.l0gic0l.pepperjack.ui.results
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -17,11 +23,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.ArrowDropDown
@@ -29,17 +37,18 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
@@ -56,12 +65,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,11 +81,15 @@ import io.github.l0gic0l.pepperjack.sim.Quantity
 import io.github.l0gic0l.pepperjack.sim.SimulationResult
 import io.github.l0gic0l.pepperjack.sim.Vector
 import io.github.l0gic0l.pepperjack.sim.WaveStats
+import io.github.l0gic0l.pepperjack.ui.expressive.EmptyNotice
+import io.github.l0gic0l.pepperjack.ui.expressive.TabPages
 import io.github.l0gic0l.pepperjack.ui.live.HeaderCell
 import io.github.l0gic0l.pepperjack.ui.live.MeasureMenu
 import io.github.l0gic0l.pepperjack.ui.live.ValueCell
 import io.github.l0gic0l.pepperjack.ui.live.textWidth
+import io.github.l0gic0l.pepperjack.ui.motion.decorativeMotion
 import io.github.l0gic0l.pepperjack.ui.theme.LocalCircuitColors
+import io.github.l0gic0l.pepperjack.ui.theme.corner
 import io.github.l0gic0l.pepperjack.util.Si
 
 /** Color of a selected trace: by position among the plot's selected vectors, then by .step. */
@@ -87,7 +100,7 @@ fun traceColor(palette: List<Color>, selectedIndex: Int, selectedCount: Int, ste
 fun orderedSelection(plots: List<Plot>, selected: Set<String>): List<Vector> =
     plots.firstOrNull()?.vectors?.filter { it.name in selected }.orEmpty()
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ResultsPane(
     result: SimulationResult?,
@@ -100,14 +113,16 @@ fun ResultsPane(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize()) {
-        if (running) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text(
-                progress ?: "Simulating…",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            )
+        AnimatedVisibility(running, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                LinearWavyProgressIndicator(Modifier.fillMaxWidth(), amplitude = if (decorativeMotion()) 1f else 0f)
+                Text(
+                    progress ?: "Simulating…",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
         }
         if (result == null) {
             if (!running) EmptyResults(onRun)
@@ -127,14 +142,17 @@ fun ResultsPane(
         result.error?.let { MessageCard(it, isError = true) }
         if (result.warnings.isNotEmpty()) WarningsCard(result.warnings)
 
-        if (tabIndex == tabs.size) {
-            LogView(result)
-        } else {
-            val kind = tabs[tabIndex]
-            val plots = groups.getValue(kind)
-            when (kind) {
-                PlotKind.OP -> OperatingPointTable(plots.first())
-                else -> PlotView(kind, plots, traces[kind].orEmpty(), { onToggleTrace(kind, it) }, { onExport(plots) })
+        TabPages(tabIndex, Modifier.weight(1f).clipToBounds()) { page ->
+            // A page on its way out may be past the tabs of a newer result.
+            val kind = tabs.getOrNull(page)
+            if (kind == null) {
+                LogView(result)
+            } else {
+                val plots = groups.getValue(kind)
+                when (kind) {
+                    PlotKind.OP -> OperatingPointTable(plots.first())
+                    else -> PlotView(kind, plots, traces[kind].orEmpty(), { onToggleTrace(kind, it) }, { onExport(plots) })
+                }
             }
         }
     }
@@ -142,25 +160,16 @@ fun ResultsPane(
 
 @Composable
 private fun EmptyResults(onRun: () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(Icons.AutoMirrored.Outlined.ShowChart, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(12.dp))
-        Text("No results yet", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "Run the simulation to plot waveforms, Bode plots and operating points.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(16.dp))
-        FilledTonalButton(onClick = onRun) {
-            Icon(Icons.Outlined.PlayArrow, null)
-            Spacer(Modifier.width(8.dp))
-            Text("Run")
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
+        EmptyNotice(
+            Icons.AutoMirrored.Outlined.ShowChart, "No results yet",
+            "Run the simulation to plot waveforms, Bode plots and operating points.", Modifier.widthIn(max = 420.dp),
+        ) {
+            Button(onClick = onRun, modifier = Modifier.height(48.dp)) {
+                Icon(Icons.Outlined.PlayArrow, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Run")
+            }
         }
     }
 }
@@ -171,6 +180,7 @@ private fun MessageCard(message: String, isError: Boolean) {
         colors = CardDefaults.cardColors(
             containerColor = if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer,
         ),
+        shape = corner(20.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -186,10 +196,11 @@ private fun WarningsCard(warnings: List<String>) {
     var expanded by remember(warnings) { mutableStateOf(false) }
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+        shape = corner(20.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
         onClick = { expanded = !expanded },
     ) {
-        Column(Modifier.padding(12.dp)) {
+        Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.WarningAmber, null)
                 Spacer(Modifier.width(12.dp))

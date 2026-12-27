@@ -37,13 +37,17 @@ data class GridTransform(val scale: Float, val offset: Offset) {
     fun toGrid(screen: Offset) = Offset((screen.x - offset.x) / scale, (screen.y - offset.y) / scale)
 
     companion object {
-        /** Fits [schematic] into [size] with a margin, never zooming past [maxScale] px per grid unit. */
-        fun fit(schematic: Schematic, size: Size, maxScale: Float, minScale: Float): GridTransform {
+        /**
+         * Fits [schematic] into [size] with a margin, never zooming past [maxScale] px per grid unit. A picture without
+         * [labels] needs no room for them.
+         */
+        fun fit(schematic: Schematic, size: Size, maxScale: Float, minScale: Float, labels: Boolean = true): GridTransform {
             val raw = schematic.bounds() ?: floatArrayOf(-8f, -6f, 8f, 6f)
             // Reference/value text sits to the right of parts and above labels, so pad those sides more.
-            val b = floatArrayOf(raw[0] - 2f, raw[1] - 3f, raw[2] + 6f, raw[3] + 2f)
-            val width = (b[2] - b[0]).coerceAtLeast(8f)
-            val height = (b[3] - b[1]).coerceAtLeast(8f)
+            val b = if (labels) floatArrayOf(raw[0] - 2f, raw[1] - 3f, raw[2] + 6f, raw[3] + 2f) else floatArrayOf(raw[0] - 1f, raw[1] - 1f, raw[2] + 1f, raw[3] + 1f)
+            val least = if (labels) 8f else 4f
+            val width = (b[2] - b[0]).coerceAtLeast(least)
+            val height = (b[3] - b[1]).coerceAtLeast(least)
             val scale = minOf(size.width / width, size.height / height).coerceIn(minScale, maxScale)
             val cx = (b[0] + b[2]) / 2f
             val cy = (b[1] + b[3]) / 2f
@@ -213,7 +217,7 @@ fun displayValue(part: Part): String? = when {
 
 /** A compact, label-free rendering used for thumbnails and the parts palette. */
 fun DrawScope.drawSchematicPreview(schematic: Schematic, colors: CircuitColors, textMeasurer: TextMeasurer?) {
-    val transform = GridTransform.fit(schematic, size, maxScale = 14.dp.toPx(), minScale = 1f)
+    val transform = GridTransform.fit(schematic, size, maxScale = 14.dp.toPx(), minScale = 1f, labels = false)
     val stroke = (transform.scale * 0.12f).coerceIn(1f, 2.dp.toPx())
     schematic.wires.forEach {
         drawLine(colors.wire, transform.toScreen(it.start), transform.toScreen(it.end), stroke, StrokeCap.Round)

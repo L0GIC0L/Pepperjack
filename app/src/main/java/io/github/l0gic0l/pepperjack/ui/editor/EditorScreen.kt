@@ -3,6 +3,16 @@ package io.github.l0gic0l.pepperjack.ui.editor
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,16 +45,17 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
@@ -59,6 +70,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,6 +78,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -99,6 +112,7 @@ import io.github.l0gic0l.pepperjack.sim.PlotKind
 import io.github.l0gic0l.pepperjack.spice.NetlistResult
 import io.github.l0gic0l.pepperjack.spice.Netlister
 import io.github.l0gic0l.pepperjack.ui.common.writeText
+import io.github.l0gic0l.pepperjack.ui.expressive.TabPages
 import io.github.l0gic0l.pepperjack.ui.live.LiveAnimator
 import io.github.l0gic0l.pepperjack.ui.live.LiveControls
 import io.github.l0gic0l.pepperjack.ui.live.LiveKnob
@@ -111,6 +125,7 @@ import io.github.l0gic0l.pepperjack.ui.live.ProbeResultTags
 import io.github.l0gic0l.pepperjack.ui.live.ScopeHistory
 import io.github.l0gic0l.pepperjack.ui.live.ValueKnob
 import io.github.l0gic0l.pepperjack.ui.live.controlParts
+import io.github.l0gic0l.pepperjack.ui.motion.dropping
 import io.github.l0gic0l.pepperjack.ui.results.ResultsPane
 import io.github.l0gic0l.pepperjack.ui.results.plotsToCsv
 import io.github.l0gic0l.pepperjack.ui.results.traceColor
@@ -124,7 +139,7 @@ import kotlinx.coroutines.launch
 private enum class EditorSheet { PARTS, ANALYSIS, DIRECTIVES, RENAME }
 private enum class Pane(val label: String) { SCHEMATIC("Schematic"), NETLIST("Netlist"), RESULTS("Results"), LIVE("Live") }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun EditorScreen(
     container: AppContainer,
@@ -140,7 +155,7 @@ fun EditorScreen(
 
     if (!state.loaded || circuit == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            if (!state.loaded) CircularProgressIndicator() else TextButton(onClick = onBack) { Text("Circuit not found — go back") }
+            if (!state.loaded) LoadingIndicator(Modifier.size(64.dp)) else TextButton(onClick = onBack) { Text("Circuit not found — go back") }
         }
         return
     }
@@ -259,10 +274,12 @@ fun EditorScreen(
                     IconButton(onClick = { sheet = EditorSheet.ANALYSIS }) {
                         Icon(Icons.Outlined.Tune, contentDescription = "Simulation settings")
                     }
-                    if (state.running) {
-                        FilledTonalIconButton(onClick = viewModel::stop) { Icon(Icons.Outlined.Stop, contentDescription = "Stop simulation") }
-                    } else {
-                        FilledIconButton(onClick = run) { Icon(Icons.Outlined.PlayArrow, contentDescription = "Run simulation") }
+                    AnimatedContent(state.running, transitionSpec = { scaleIn(initialScale = 0.6f) + fadeIn() togetherWith scaleOut(targetScale = 0.6f) + fadeOut() }, label = "run") { running ->
+                        if (running) {
+                            FilledTonalIconButton(onClick = viewModel::stop, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Outlined.Stop, contentDescription = "Stop simulation") }
+                        } else {
+                            FilledIconButton(onClick = run, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Outlined.PlayArrow, contentDescription = "Run simulation") }
+                        }
                     }
                     var menu by remember { mutableStateOf(false) }
                     Box {
@@ -373,7 +390,7 @@ fun EditorScreen(
                 if (isSchematic) {
                     Column {
                         PaneTabs(listOf(Pane.SCHEMATIC, Pane.NETLIST), editorPane) { editorPane = it }
-                        Box(Modifier.weight(1f)) { editorContent(editorPane) }
+                        PanePages(listOf(Pane.SCHEMATIC, Pane.NETLIST), editorPane, Modifier.weight(1f)) { editorContent(it) }
                     }
                 } else {
                     editorContent(Pane.NETLIST)
@@ -383,7 +400,7 @@ fun EditorScreen(
                 if (showLive) {
                     Column {
                         PaneTabs(listOf(Pane.LIVE, Pane.RESULTS), sidePane) { sidePane = it }
-                        Box(Modifier.weight(1f)) { if (sidePane == Pane.LIVE) live(null) else results() }
+                        PanePages(listOf(Pane.LIVE, Pane.RESULTS), sidePane, Modifier.weight(1f)) { if (it == Pane.LIVE) live(null) else results() }
                     }
                 } else {
                     results()
@@ -393,9 +410,7 @@ fun EditorScreen(
                 val panes = if (isSchematic) listOf(Pane.SCHEMATIC, Pane.NETLIST, Pane.RESULTS) else listOf(Pane.NETLIST, Pane.RESULTS)
                 Column {
                     PaneTabs(panes, compactPane) { compactPane = it }
-                    Box(Modifier.weight(1f)) {
-                        if (compactPane == Pane.RESULTS) results() else editorContent(compactPane)
-                    }
+                    PanePages(panes, compactPane, Modifier.weight(1f)) { if (it == Pane.RESULTS) results() else editorContent(it) }
                 }
             },
         )
@@ -460,6 +475,11 @@ private fun PaneTabs(panes: List<Pane>, selected: Pane, onSelect: (Pane) -> Unit
         }
     }
 }
+
+/** The chosen one of [panes]; another comes in from the side its tab is on. */
+@Composable
+private fun PanePages(panes: List<Pane>, selected: Pane, modifier: Modifier, content: @Composable (Pane) -> Unit) =
+    TabPages(panes.indexOf(selected).coerceAtLeast(0), modifier.clipToBounds()) { content(panes[it]) }
 
 @Composable
 private fun SchematicPane(
@@ -568,20 +588,26 @@ private fun SchematicPane(
                 }
                 val selected = state.selectedPart
                 if (selected != null && state.placing == null && !draggingPart && dragIn == null) {
-                    FloatingPartToolbar(
-                        part = selected,
-                        viewport = viewport,
-                        probed = circuit.schematic.probes.any { it.type == ProbeType.CURRENT && it.partId == selected.id },
-                        canProbe = Netlister.canProbeCurrent(selected),
-                        onEdit = { viewModel.openEditor(selected.id) },
-                        onRotate = viewModel::rotateSelected,
-                        onMirror = viewModel::mirrorSelected,
-                        onDuplicate = viewModel::duplicateSelected,
-                        onProbe = { viewModel.toggleCurrentProbe(selected.id) },
-                        onDelete = viewModel::deleteSelected,
-                    )
+                    key(selected.id) {
+                        FloatingPartToolbar(
+                            part = selected,
+                            viewport = viewport,
+                            probed = circuit.schematic.probes.any { it.type == ProbeType.CURRENT && it.partId == selected.id },
+                            canProbe = Netlister.canProbeCurrent(selected),
+                            onEdit = { viewModel.openEditor(selected.id) },
+                            onRotate = viewModel::rotateSelected,
+                            onMirror = viewModel::mirrorSelected,
+                            onDuplicate = viewModel::duplicateSelected,
+                            onProbe = { viewModel.toggleCurrentProbe(selected.id) },
+                            onDelete = viewModel::deleteSelected,
+                            modifier = Modifier.dropping(-(12.dp)),
+                        )
+                    }
                 }
-                val topBar = Modifier.align(Alignment.TopCenter).padding(top = 12.dp, start = 12.dp, end = 12.dp)
+                val place = Modifier.align(Alignment.TopCenter).padding(top = 12.dp, start = 12.dp, end = 12.dp)
+                // Every bar drops into place as it takes over from the last one.
+                val bar = listOf(state.placing != null, state.hasGroup, state.selectedWireId != null, state.tool)
+                val topBar = key(bar) { place.dropping() }
                 when {
                     state.placing != null -> PlacingBar(
                         state.placingSymbol?.title ?: PartLibrary[state.placing].title,
@@ -665,7 +691,11 @@ private fun SchematicPane(
                             TagDetailButton(tagDetail, onClick = { onTagDetail(tagDetail.next) })
                         }
                     }
-                    if (trayOpen) {
+                    AnimatedVisibility(
+                        trayOpen,
+                        enter = slideInVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it / 2 } + fadeIn(),
+                        exit = slideOutVertically { it / 2 } + fadeOut(tween(120)),
+                    ) {
                         PartsTray(
                             symbols = symbols,
                             onPick = viewModel::startPlacing,

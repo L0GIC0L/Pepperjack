@@ -1,0 +1,3 @@
+Polished screens. Circuits have larger previews, the new circuit list, the model library and the online models share one style, and parts in the tray are easier to tell apart.
+
+Tabs, bars and the parts tray are animated. Reduce motion turns the decoration off.

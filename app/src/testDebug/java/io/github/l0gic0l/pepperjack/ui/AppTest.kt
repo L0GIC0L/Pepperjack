@@ -130,6 +130,65 @@ class AppTest {
 
     @Test fun another() = tour("another", UiPrefs(theme = ThemeMode.DARK, dynamicColor = false, pureBlack = true, accent = AccentColor.RED, palette = PaletteStyle.PLAYFUL, corners = Corners.SHARP))
 
+    /** The screens on the outer and the inner display of a foldable. */
+    private fun displays(name: String, prefs: UiPrefs = builtIn, twoPanes: Boolean = false) {
+        open(prefs)
+        picture("$name-circuits")
+        compose.onNodeWithText("New circuit", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Blank schematic").assertIsDisplayed()
+        picture("$name-new")
+        back()
+        tap(titles[0])
+        await { compose.onAllNodesWithContentDescription("Run simulation").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Draw wires").performClick()
+        compose.waitForIdle()
+        picture("$name-editor")
+        compose.onNodeWithContentDescription("Add part").performClick()
+        compose.waitForIdle()
+        picture("$name-parts")
+        back()
+        tap("Netlist")
+        picture("$name-netlist")
+        if (!twoPanes) {
+            tap("Results")
+            picture("$name-results")
+        }
+        back()
+        tab("Models")
+        picture("$name-models")
+        compose.onNodeWithText("Browse online models").performClick()
+        compose.waitForIdle()
+        await { compose.onAllNodesWithText("Try").fetchSemanticsNodes().isNotEmpty() }
+        picture("$name-online")
+        back()
+        tab("Circuits")
+        runBlocking { container.circuits.circuits.value.forEach { container.circuits.delete(it.id) } }
+        await { compose.onAllNodesWithText("No circuits yet").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        picture("$name-empty")
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h797dp-xhdpi")
+    fun folded() = displays("folded")
+
+    @Test
+    @Config(qualifiers = "w411dp-h797dp-xhdpi")
+    fun foldedDark() = displays("folded-dark", builtIn.copy(theme = ThemeMode.DARK, accent = AccentColor.PEPPERJACK))
+
+    /** Every screen is there at once with Reduce motion on. */
+    @Test fun withoutMotion() = displays("still", builtIn.copy(reduceMotion = true))
+
+    @Test
+    @Config(qualifiers = "w841dp-h701dp-xhdpi")
+    fun unfolded() = displays("unfolded", twoPanes = true)
+
+    @Test
+    @Config(qualifiers = "w701dp-h841dp-xhdpi")
+    fun upright() = displays("upright", twoPanes = true)
+
     @Test
     fun theDialectIsChosenByItsRow() {
         open()
