@@ -1,0 +1,1 @@
+Three example circuits have new, plainer names, and the native SPICE dialect is now labelled ngspice / SPICE3 / XSPICE.
