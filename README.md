@@ -23,8 +23,8 @@ for foldables.
 **Simulation**
 - ngspice 47 runs natively on the device (arm64-v8a and x86_64), including the
   XSPICE code models, KLU, CIDER and OSDI.
-- Operating point, transient, AC and DC sweep from the schematic; anything
-  ngspice supports from a netlist (`.noise`, `.tf`, `.four`, `.meas`, `.control`
+- Operating point, transient, AC, DC sweep and noise from the schematic;
+  anything ngspice supports from a netlist (`.tf`, `.four`, `.meas`, `.control`
   scripts, …).
 - Simulations run in the background with progress, and can be stopped.
 
@@ -143,7 +143,7 @@ Pepperjack also fills two LTspice gaps that ngspice has:
   macro-models of the datasheet headline figures: gain-bandwidth, slew rate,
   output swing, dropout, current limit and propagation delay. Every model is
   checked in ngspice on each commit.
-- 58 examples in ten categories, searchable, with the ones made for live mode
+- 59 examples in ten categories, searchable, with the ones made for live mode
   marked: basics (divider, Kirchhoff, Wheatstone bridge, RC and RL steps),
   filters (RC, RLC, Sallen-Key, twin-T notch), diodes (half-wave and bridge
   rectifiers, zener regulator, clipper, clamp, doubler, a diode's I–V curve
@@ -248,6 +248,11 @@ Pepperjack also fills two LTspice gaps that ngspice has:
 - Measure on a transient: the same measurements as the scope (mean, RMS, AC
   RMS, peak to peak, min, max, frequency, period) for every plotted trace,
   over the run or between cursors A and B.
+- Spectrum: set the x axis of a transient to Frequency. A table gives each
+  trace's total harmonic distortion and harmonics, over the run or between
+  its cursors.
+- Noise: the density at the output and referred to the input, the totals, and
+  how much of it each part makes.
 - Bode plots (magnitude and phase) for AC, an operating-point table, and the
   full ngspice log.
 

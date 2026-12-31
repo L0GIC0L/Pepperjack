@@ -26,6 +26,7 @@ import io.github.l0gic0l.pepperjack.model.bounds
 import io.github.l0gic0l.pepperjack.model.def
 import io.github.l0gic0l.pepperjack.model.pinPositions
 import io.github.l0gic0l.pepperjack.sim.LiveView
+import io.github.l0gic0l.pepperjack.sim.Noise
 import io.github.l0gic0l.pepperjack.sim.PlotKind
 import io.github.l0gic0l.pepperjack.sim.Quantity
 import io.github.l0gic0l.pepperjack.sim.SimulationResult
@@ -630,6 +631,7 @@ class EditorViewModel(private val container: AppContainer, private val circuitId
             val probed = result.probes.map { it.vector }.filter { it in available }
             previous[kind]?.filter { it in available }?.toSet()?.takeIf { it.isNotEmpty() }?.let { return@mapValues it + probed }
             if (probed.isNotEmpty()) return@mapValues probed.toSet()
+            if (kind == PlotKind.NOISE) return@mapValues setOf(Noise.OUTPUT)
             val vectors = plots.first().vectors.filterNot { it.isInternal }
             val voltages = vectors.filter { it.quantity == Quantity.VOLTAGE }
                 .sortedBy { if (Regex("""n\d{3}""").matches(it.name)) 1 else 0 }

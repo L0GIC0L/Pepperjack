@@ -90,6 +90,8 @@ fun WaveformChart(
      * simulated and taps don't place time cursors.
      */
     xy: Boolean = false,
+    /** The traces hold the logarithms (base 10) of their values, and the axis is labelled with the values. */
+    logY: Boolean = false,
 ) {
     val textMeasurer = rememberTextMeasurer()
     val currentTraces by rememberUpdatedState(traces)
@@ -168,11 +170,16 @@ fun WaveformChart(
             val text = textMeasurer.measure(Si.format(value, xUnit, 3, space = false), labelStyle)
             drawText(text, topLeft = Offset(px - text.size.width / 2f, layout.bottom + 4.dp.toPx()))
         }
-        niceTicks(bounds.yMin, bounds.yMax, 4).forEach { value ->
+        val yTicks = if (logY) {
+            logTicks(10.0.pow(bounds.yMin), 10.0.pow(bounds.yMax)).filter { it > 0 }.map { log10(it) }
+        } else {
+            niceTicks(bounds.yMin, bounds.yMax, 4)
+        }
+        yTicks.forEach { value ->
             val py = layout.bottom - bounds.fractionY(value) * layout.height
             if (py < layout.top - 1 || py > layout.bottom + 1) return@forEach
             drawLine(colors.grid, Offset(layout.left, py), Offset(layout.right, py), 1.dp.toPx())
-            val text = textMeasurer.measure(Si.format(value, yUnit, 3, space = false), labelStyle)
+            val text = textMeasurer.measure(Si.format(if (logY) 10.0.pow(value) else value, yUnit, 3, space = false), labelStyle)
             drawText(text, topLeft = Offset(layout.left - text.size.width - 6.dp.toPx(), py - text.size.height / 2f))
         }
         drawRect(colors.axis, topLeft = Offset(layout.left, layout.top), size = androidx.compose.ui.geometry.Size(layout.width, layout.height), style = Stroke(1.dp.toPx()))

@@ -99,9 +99,12 @@ class SimulationEngine(context: Context, private val workingDirectory: File) {
                         error = "ngspice stopped unexpectedly. It will restart on the next run."
                         break
                     }
-                    NgSpiceNative.allPlots()
-                        .filter { it != "const" }
-                        .mapNotNullTo(plots) { readPlot(it, step.label) }
+                    plots += Noise.tidy(
+                        NgSpiceNative.allPlots()
+                            .filter { it != "const" }
+                            .mapNotNull { readPlot(it, step.label) }
+                            .sortedWith(compareBy({ it.name.length }, { it.name })),
+                    )
                 }
             } finally {
                 _progress.value = null

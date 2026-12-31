@@ -71,6 +71,7 @@ object Examples {
         // Transistors
         Example("Common-emitter amplifier", "2N3904 with divider bias, gain ≈ −3", T) { commonEmitter() },
         Example("Emitter follower", "Unity-gain buffer: the output follows the 2 V p-p input", T) { emitterFollower() },
+        Example("Amplifier noise", "What each part of the common-emitter amplifier adds to its noise, 10 Hz to 100 kHz", T) { amplifierNoise() },
         Example("Current mirror", "Q2 copies the 1.1 mA set by RREF; turn RL's knob while live", T, live = true) { currentMirror() },
         Example("Differential pair", "DC sweep: the tail current steers between Q1 and Q2", T) { differentialPair() },
         Example("Class-B push-pull output", "BD139/BD140 into 100 Ω, with crossover distortion", T) { pushPull() },
@@ -169,6 +170,11 @@ object Examples {
         probe(12, -2)
         circuit("Half-wave rectifier", AnalysisConfig(AnalysisType.TRAN, tranStop = "100m", tranStep = "50u"))
     }
+
+    private fun amplifierNoise(): Circuit = commonEmitter().copy(
+        name = "Amplifier noise",
+        analysis = AnalysisConfig(AnalysisType.NOISE, acPoints = 50, acStart = "10", acStop = "100k"),
+    )
 
     private fun commonEmitter(): Circuit = Sheet().run {
         // Supply

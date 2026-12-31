@@ -537,6 +537,8 @@ fun AnalysisSheet(
     defaultDialect: SpiceDialect,
     isSchematic: Boolean,
     sourceNames: List<String>,
+    /** The probed net to measure noise at, by the name of the noise source. */
+    probedNet: (String) -> String?,
     onDismiss: () -> Unit,
     onApply: (AnalysisConfig, SpiceDialect?) -> Unit,
 ) {
@@ -553,8 +555,12 @@ fun AnalysisSheet(
 
             if (isSchematic) {
                 Text("Analysis", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                val types = listOf(AnalysisType.OP to "OP", AnalysisType.TRAN to "Transient", AnalysisType.AC to "AC", AnalysisType.DC to "DC")
-                ConnectedChoice(types.map { it.second }, types.indexOfFirst { it.first == draft.type }) { draft = draft.copy(type = types[it].first) }
+                val types = listOf(AnalysisType.OP to "OP", AnalysisType.TRAN to "Transient", AnalysisType.AC to "AC", AnalysisType.DC to "DC", AnalysisType.NOISE to "Noise")
+                ConnectedChoice(types.map { it.second }, types.indexOfFirst { it.first == draft.type }) {
+                    // The sheet's own source, if the one that was chosen is not on it.
+                    fun known(name: String) = if (sourceNames.any { s -> s.equals(name, true) }) name else sourceNames.firstOrNull() ?: name
+                    draft = draft.copy(type = types[it].first, dcSource = known(draft.dcSource), noiseSource = known(draft.noiseSource))
+                }
                 Text(draft.type.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 when (draft.type) {
                     AnalysisType.OP -> Text("Solves the DC bias point: every node voltage and branch current.")
@@ -572,41 +578,26 @@ fun AnalysisSheet(
                             Text("Skip the initial operating point (UIC)")
                         }
                     }
-                    AnalysisType.AC -> {
-                        Choice(listOf("dec" to "Decade", "oct" to "Octave", "lin" to "Linear"), draft.acSweep) { draft = draft.copy(acSweep = it) }
-                        NumberField(if (draft.acSweep == "lin") "Total points" else "Points per ${if (draft.acSweep == "dec") "decade" else "octave"}", draft.acPoints.toString()) {
-                            draft = draft.copy(acPoints = it.filter(Char::isDigit).toIntOrNull()?.coerceIn(1, 100_000) ?: draft.acPoints)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            NumberField("Start (Hz)", draft.acStart, Modifier.weight(1f)) { draft = draft.copy(acStart = it) }
-                            NumberField("Stop (Hz)", draft.acStop, Modifier.weight(1f)) { draft = draft.copy(acStop = it) }
-                        }
-                    }
+                    AnalysisType.AC -> FrequencySweep(draft) { draft = it }
                     AnalysisType.DC -> {
-                        var expanded by remember { mutableStateOf(false) }
-                        Box {
-                            OutlinedButton(onClick = { expanded = true }) {
-                                Text("Sweep ${draft.dcSource}")
-                                Icon(Icons.Outlined.ArrowDropDown, null)
-                            }
-                            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                                (sourceNames.ifEmpty { listOf(draft.dcSource) }).forEach { name ->
-                                    DropdownMenuItem(text = { Text(name) }, onClick = {
-                                        draft = draft.copy(dcSource = name)
-                                        expanded = false
-                                    })
-                                }
-                            }
-                        }
+                        SourcePicker("Sweep", draft.dcSource, sourceNames) { draft = draft.copy(dcSource = it) }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             NumberField("Start", draft.dcStart, Modifier.weight(1f)) { draft = draft.copy(dcStart = it) }
                             NumberField("Stop", draft.dcStop, Modifier.weight(1f)) { draft = draft.copy(dcStop = it) }
                             NumberField("Step", draft.dcStep, Modifier.weight(1f)) { draft = draft.copy(dcStep = it) }
                         }
                     }
+                    AnalysisType.NOISE -> {
+                        Text("Adds up the noise of every part at an output, and shows which part makes the most of it.")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            NumberField("Output net (${probedNet(draft.noiseSource) ?: "out"})", draft.noiseOutput, Modifier.weight(1f)) { draft = draft.copy(noiseOutput = it.filterNot(Char::isWhitespace)) }
+                            SourcePicker("Input", draft.noiseSource, sourceNames) { draft = draft.copy(noiseSource = it) }
+                        }
+                        FrequencySweep(draft) { draft = it }
+                    }
                 }
                 Text(
-                    draft.toSpice(),
+                    draft.toSpice(probedNet(draft.noiseSource) ?: "out"),
                     fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -630,6 +621,37 @@ fun AnalysisSheet(
                 TextButton(onClick = onDismiss) { Text("Cancel") }
                 Spacer(Modifier.size(8.dp))
                 Button(onClick = { onApply(draft, chosenDialect) }) { Text("Apply") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FrequencySweep(draft: AnalysisConfig, onChange: (AnalysisConfig) -> Unit) {
+    Choice(listOf("dec" to "Decade", "oct" to "Octave", "lin" to "Linear"), draft.acSweep) { onChange(draft.copy(acSweep = it)) }
+    NumberField(if (draft.acSweep == "lin") "Total points" else "Points per ${if (draft.acSweep == "dec") "decade" else "octave"}", draft.acPoints.toString()) {
+        onChange(draft.copy(acPoints = it.filter(Char::isDigit).toIntOrNull()?.coerceIn(1, 100_000) ?: draft.acPoints))
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        NumberField("Start (Hz)", draft.acStart, Modifier.weight(1f)) { onChange(draft.copy(acStart = it)) }
+        NumberField("Stop (Hz)", draft.acStop, Modifier.weight(1f)) { onChange(draft.copy(acStop = it)) }
+    }
+}
+
+@Composable
+private fun SourcePicker(label: String, selected: String, names: List<String>, onSelect: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { expanded = true }) {
+            Text("$label $selected")
+            Icon(Icons.Outlined.ArrowDropDown, null)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            names.ifEmpty { listOf(selected) }.forEach { name ->
+                DropdownMenuItem(text = { Text(name) }, onClick = {
+                    onSelect(name)
+                    expanded = false
+                })
             }
         }
     }
