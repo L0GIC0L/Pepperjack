@@ -79,7 +79,11 @@ class EngineInstrumentedTest {
         assertTrue("${plot.vectors.map { it.label }}", plot.vectors.map { it.label }.containsAll(listOf("Output noise", "Input noise", "R4")))
     }
 
-    /** 9 V over 10 k and 4.7 k, with both at 10 % off: worked out by hand. */
+    /**
+     * 9 V over 10 k and 4.7 k, with both 10 % off, worked out by hand. The 10 MOhm of the
+     * voltmeter hangs over the lower one: 4.23 k is 4.2282 k and gives 2.4989 V over 11 k,
+     * 5.17 k is 5.1673 k and gives 3.2826 V over 9 k.
+     */
     @Test
     fun limitsOfADividerAreItsWorstCases(): Unit = runBlocking {
         val circuit = Examples.all.first { it.title == "Voltage divider" }.build()
@@ -90,7 +94,7 @@ class EngineInstrumentedTest {
         assertTrue("${result.plots[0].stepLabel}", result.plots[0].stepLabel == Variations.NOMINAL)
         val out = result.plots[0].vectors.first { it.real[0] in 2.87..2.88 }.name
         val volts = result.plots.map { plot -> plot.vectors.first { it.name == out }.real[0] }
-        assertTrue("$volts", volts.min() in 2.499..2.501 && volts.max() in 3.283..3.285)
+        assertTrue("$volts", volts.min() in 2.4988..2.4990 && volts.max() in 3.2825..3.2827)
     }
 
     /** Live netlists of every schematic example simulate and map onto their wires. */
