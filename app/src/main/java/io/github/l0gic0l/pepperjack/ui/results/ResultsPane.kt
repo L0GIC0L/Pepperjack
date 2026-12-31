@@ -60,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -74,11 +75,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.l0gic0l.pepperjack.sim.Distortion
 import io.github.l0gic0l.pepperjack.sim.Measure
 import io.github.l0gic0l.pepperjack.sim.Plot
 import io.github.l0gic0l.pepperjack.sim.PlotKind
 import io.github.l0gic0l.pepperjack.sim.Quantity
 import io.github.l0gic0l.pepperjack.sim.SimulationResult
+import io.github.l0gic0l.pepperjack.sim.Spectrum
 import io.github.l0gic0l.pepperjack.sim.Vector
 import io.github.l0gic0l.pepperjack.sim.WaveStats
 import io.github.l0gic0l.pepperjack.ui.expressive.EmptyNotice
@@ -91,6 +94,10 @@ import io.github.l0gic0l.pepperjack.ui.motion.decorativeMotion
 import io.github.l0gic0l.pepperjack.ui.theme.LocalCircuitColors
 import io.github.l0gic0l.pepperjack.ui.theme.corner
 import io.github.l0gic0l.pepperjack.util.Si
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import kotlin.math.log10
 
 /** Color of a selected trace: by position among the plot's selected vectors, then by .step. */
 fun traceColor(palette: List<Color>, selectedIndex: Int, selectedCount: Int, stepIndex: Int): Color =
@@ -151,7 +158,7 @@ fun ResultsPane(
                 val plots = groups.getValue(kind)
                 when (kind) {
                     PlotKind.OP -> OperatingPointTable(plots.first())
-                    else -> PlotView(kind, plots, traces[kind].orEmpty(), { onToggleTrace(kind, it) }, { onExport(plots) })
+                    else -> PlotView(kind, plots, traces[kind].orEmpty(), { onToggleTrace(kind, it) }, onExport)
                 }
             }
         }
@@ -225,7 +232,7 @@ private fun PlotView(
     plots: List<Plot>,
     selected: Set<String>,
     onToggle: (String) -> Unit,
-    onExport: () -> Unit,
+    onExport: (List<Plot>) -> Unit,
 ) {
     val palette = LocalCircuitColors.current.traces
     val scheme = MaterialTheme.colorScheme
@@ -252,23 +259,49 @@ private fun PlotView(
     val xVector = xName?.takeIf { kind != PlotKind.AC }?.let { name -> first.vectors.firstOrNull { it.name == name } }
     val chartX = { plot: Plot -> xVector?.let { v -> plot.vectors.firstOrNull { it.name == v.name }?.real } ?: xs(plot) }
     val xUnit = xVector?.quantity?.unit ?: scale?.quantity?.unit ?: ""
-    val logX = kind == PlotKind.AC && first.scale?.real?.all { it > 0 } == true
+    // The traces' spectrum: over the whole run, or the part between the cursors placed on the waveform.
+    var asSpectrum by rememberSaveable(kind) { mutableStateOf(false) }
+    val spectral = asSpectrum && kind == PlotKind.TRAN
+    val spectrumCursors = remember(plots) { Cursors() }
+    val spectrumWindow = remember(plots) { ChartWindow() }
+    val (from, to) = cursors.span()
+    val narrowed = from.isFinite()
+    val lines by produceState<List<SpectrumLine>?>(null, spectral, plots, chosen.map { it.name }, from, to, palette) {
+        if (!spectral) {
+            value = null
+            return@produceState
+        }
+        value = withContext(Dispatchers.Default) {
+            series.map { s ->
+                ensureActive()
+                val time = xs(s.plot)
+                SpectrumLine(s.label, s.color, s.vector, Spectrum.of(time, s.vector.real, from, to), Distortion.of(time, s.vector.real, from, to))
+            }
+        }
+    }
+    val logX = (kind == PlotKind.AC || kind == PlotKind.NOISE) && first.scale?.real?.all { it > 0 } == true
 
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 4.dp)) {
             Text(
-                first.title + if (plots.size > 1) " · ${plots.size} steps" else "",
+                (if (kind == PlotKind.NOISE) "Noise density, " + series.map { it.vector.quantity.unit }.distinct().joinToString(" and ").ifEmpty { "V/√Hz" } else first.title) + if (plots.size > 1) " · ${plots.size} steps" else "",
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (kind == PlotKind.TRAN || kind == PlotKind.DC) {
-                XAxisMenu(scale?.label?.replaceFirstChar { it.uppercase() } ?: "Time", first.vectors.filterNot { it.isInternal }, xVector) { xName = it?.name; window.reset(); cursors.clear() }
+                XAxisMenu(scale?.label?.replaceFirstChar { it.uppercase() } ?: "Time", first.vectors.filterNot { it.isInternal }, xVector, spectral, onSpectrum = if (kind == PlotKind.TRAN) ({ asSpectrum = true; xName = null }) else null) {
+                    // The cursors keep their place in time through a look at the spectrum.
+                    if (!spectral || it != null) { window.reset(); cursors.clear() }
+                    asSpectrum = false
+                    xName = it?.name
+                }
             }
-            if (kind == PlotKind.TRAN && series.isNotEmpty()) MeasureMenu(measureMask) { measureMask = it }
-            if (cursors.a != null || cursors.b != null) TextButton(onClick = { cursors.clear() }) { Text("Clear cursors") }
-            IconButton(onClick = onExport) { Icon(Icons.Outlined.IosShare, contentDescription = "Export CSV") }
+            if (kind == PlotKind.TRAN && !spectral && series.isNotEmpty()) MeasureMenu(measureMask) { measureMask = it }
+            val shown = if (spectral) spectrumCursors else cursors
+            if (shown.a != null || shown.b != null) TextButton(onClick = { shown.clear() }) { Text("Clear cursors") }
+            IconButton(onClick = { onExport(if (spectral) lines.orEmpty().mapNotNull { it.toPlot() } else plots) }) { Icon(Icons.Outlined.IosShare, contentDescription = "Export CSV") }
         }
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 4.dp)) {
             if (series.isEmpty()) {
@@ -277,6 +310,16 @@ private fun PlotView(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.Center),
                 )
+            } else if (spectral) {
+                val spectra = lines.orEmpty().mapNotNull { line -> line.spectrum?.let { Trace(line.label, line.color, it.frequency, it.db) } }
+                if (lines != null && spectra.isEmpty()) {
+                    Text("There are too few points here for a spectrum.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.Center))
+                } else if (spectra.isNotEmpty()) {
+                    WaveformChart(spectra, "Hz", "dB", true, spectrumCursors, spectrumWindow, chartColors, Modifier.fillMaxSize())
+                }
+            } else if (kind == PlotKind.NOISE) {
+                val densities = series.map { s -> Trace(s.label, s.color, xs(s.plot), DoubleArray(s.vector.size) { log10(s.vector.real[it]) }) }
+                WaveformChart(densities, xUnit, "", logX, cursors, window, chartColors, Modifier.fillMaxSize(), logY = true)
             } else if (kind == PlotKind.AC) {
                 Column {
                     val magnitude = series.map { s ->
@@ -294,22 +337,30 @@ private fun PlotView(
                 WaveformChart(traceList, xUnit, unit, logX, cursors, window, chartColors, Modifier.fillMaxSize(), xy = xVector != null)
             }
         }
-        if (series.isNotEmpty() && xVector == null && (cursors.a != null || cursors.b != null)) {
-            CursorReadout(series.map { Triple(it.label, it.color, it) }.map { (label, color, s) ->
-                ReadoutRow(label, color, s.vector, xs(s.plot), kind == PlotKind.AC)
-            }, cursors, xUnit)
+        if (spectral) {
+            val measured = lines.orEmpty()
+            if (spectrumCursors.a != null || spectrumCursors.b != null) {
+                CursorReadout(
+                    measured.mapNotNull { line ->
+                        val spectrum = line.spectrum ?: return@mapNotNull null
+                        ReadoutRow(line.label, line.color) { x -> interpolate(spectrum.frequency, spectrum.db, x)?.let { "%.1f dB".format(it) } }
+                    },
+                    spectrumCursors, "Hz",
+                )
+            }
+            if (measured.isNotEmpty()) DistortionTable(measured, narrowed)
+        } else if (series.isNotEmpty() && xVector == null && (cursors.a != null || cursors.b != null)) {
+            CursorReadout(series.map { ReadoutRow(it.label, it.color, it.vector, xs(it.plot), kind == PlotKind.AC) }, cursors, xUnit)
         }
         val measures = Measure.fromMask(measureMask)
-        if (kind == PlotKind.TRAN && series.isNotEmpty() && measures.isNotEmpty()) {
-            val a = cursors.a
-            val b = cursors.b
-            val (from, to) = if (a != null && b != null) minOf(a, b) to maxOf(a, b) else Double.NEGATIVE_INFINITY to Double.POSITIVE_INFINITY
+        if (kind == PlotKind.TRAN && !spectral && series.isNotEmpty() && measures.isNotEmpty()) {
             val rows = series.map { s ->
                 val stats = remember(s.vector, s.plot, from, to) { WaveStats.of(xs(s.plot), s.vector.real, from, to) }
                 StatsRow(s.label, s.color, s.vector.quantity.unit, stats)
             }
-            StatsTable(rows, measures, betweenCursors = a != null && b != null)
+            StatsTable(rows, measures, betweenCursors = narrowed)
         }
+        if (kind == PlotKind.NOISE) NoiseTable(plots)
         if (series.size > 1) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -349,21 +400,29 @@ private fun PlotView(
 
 /**
  * Picks the x axis: the plot's own scale (time, or the swept source), or any trace, which
- * makes an XY plot of the chosen traces against it.
+ * makes an XY plot of the chosen traces against it. For a transient also frequency.
  */
 @Composable
-private fun XAxisMenu(scaleLabel: String, vectors: List<Vector>, selected: Vector?, onSelect: (Vector?) -> Unit) {
+private fun XAxisMenu(
+    scaleLabel: String,
+    vectors: List<Vector>,
+    selected: Vector?,
+    spectral: Boolean,
+    onSpectrum: (() -> Unit)?,
+    onSelect: (Vector?) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         FilterChip(
-            selected = selected != null,
+            selected = selected != null || spectral,
             onClick = { open = true },
-            label = { Text("X: ${selected?.label ?: scaleLabel}", maxLines = 1) },
+            label = { Text("X: ${if (spectral) "Frequency" else selected?.label ?: scaleLabel}", maxLines = 1) },
             trailingIcon = { Icon(Icons.Outlined.ArrowDropDown, contentDescription = null, Modifier.size(18.dp)) },
             modifier = Modifier.padding(end = 4.dp).semantics { contentDescription = "X axis" },
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text(scaleLabel) }, onClick = { onSelect(null); open = false })
+            onSpectrum?.let { DropdownMenuItem(text = { Text("Frequency (spectrum)") }, onClick = { it(); open = false }) }
             HorizontalDivider()
             vectors.forEach { v ->
                 DropdownMenuItem(text = { Text(v.label) }, onClick = { onSelect(v); open = false })
@@ -377,29 +436,48 @@ private class StatsRow(val label: String, val color: Color, val unit: String, va
 /** The chosen measurements of each plotted trace, over the run or between cursors A and B. */
 @Composable
 private fun StatsTable(rows: List<StatsRow>, measures: List<Measure>, betweenCursors: Boolean) {
+    FigureTable(
+        if (betweenCursors) "Measured between cursors A and B" else "Measured over the whole run (place cursors A and B to narrow it)",
+        measures.map { it.short },
+        rows.map { row -> Triple(row.color, row.label, measures.map { m -> Si.formatFixed(row.stats?.get(m) ?: Double.NaN, m.unit(row.unit)) }) },
+    )
+}
+
+private class SpectrumLine(val label: String, val color: Color, val vector: Vector, val spectrum: Spectrum?, val distortion: Distortion?) {
+    /** For the CSV file. */
+    fun toPlot(): Plot? = spectrum?.let {
+        Plot(label, "Spectrum", PlotKind.OTHER, Vector("frequency", Quantity.FREQUENCY, it.frequency), listOf(Vector("$label (dB)", Quantity.OTHER, it.db)))
+    }
+}
+
+private fun Cursors.span(): Pair<Double, Double> {
+    val a = a
+    val b = b
+    return if (a != null && b != null) minOf(a, b) to maxOf(a, b) else Double.NEGATIVE_INFINITY to Double.POSITIVE_INFINITY
+}
+
+/** Rows of figures with a header, a colored dot and a name in front of each; wide ones scroll sideways. */
+@Composable
+private fun FigureTable(caption: String, headers: List<String>, rows: List<Triple<Color?, String, List<String>>>) {
     val style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val cell = textWidth("-888 mHz", style) + 8.dp
     val name = textWidth("MMMMMMMMMM", style)
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).heightIn(max = 180.dp)) {
-            Text(
-                if (betweenCursors) "Measured between cursors A and B" else "Measured over the whole run (place cursors A and B to narrow it)",
-                style = MaterialTheme.typography.labelMedium,
-                color = muted,
-            )
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).heightIn(max = 180.dp).verticalScroll(rememberScrollState())) {
+            Text(caption, style = MaterialTheme.typography.labelMedium, color = muted)
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 Column {
                     Row {
                         Spacer(Modifier.width(name + 18.dp))
-                        measures.forEach { HeaderCell(it.short, cell, style, muted) }
+                        headers.forEach { HeaderCell(it, cell, style, muted) }
                     }
-                    rows.forEach { row ->
+                    rows.forEach { (color, label, figures) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(10.dp).background(row.color, CircleShape))
+                            Box(Modifier.size(10.dp).background(color ?: Color.Transparent, CircleShape))
                             Spacer(Modifier.width(8.dp))
-                            Text(row.label, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(name))
-                            measures.forEach { m -> ValueCell(Si.formatFixed(row.stats?.get(m) ?: Double.NaN, m.unit(row.unit)), cell, style) }
+                            Text(label, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(name))
+                            figures.forEach { ValueCell(it, cell, style) }
                         }
                     }
                 }
@@ -408,7 +486,69 @@ private fun StatsTable(rows: List<StatsRow>, measures: List<Measure>, betweenCur
     }
 }
 
-private class ReadoutRow(val label: String, val color: Color, val vector: Vector, val x: DoubleArray, val ac: Boolean)
+private fun percent(part: Double): String = when {
+    part.isNaN() -> "—"
+    part >= 0.1 -> "%.1f %%".format(part * 100)
+    part >= 0.0001 -> "%.2f %%".format(part * 100)
+    else -> "<0.01 %"
+}
+
+/** The fundamental of each plotted waveform and how much its harmonics distort it. */
+@Composable
+private fun DistortionTable(lines: List<SpectrumLine>, betweenCursors: Boolean) {
+    FigureTable(
+        if (betweenCursors) "Distortion between the waveform's cursors" else "Distortion of the whole run (set cursors to narrow it)",
+        listOf("Freq", "Peak", "THD") + (2..6).map { "H$it" },
+        lines.map { line ->
+            val d = line.distortion
+            Triple(
+                line.color, line.label,
+                if (d == null) {
+                    List(8) { "—" }
+                } else {
+                    listOf(Si.formatFixed(d.frequency, "Hz"), Si.formatFixed(d.level, line.vector.quantity.unit), percent(d.thd)) +
+                        d.harmonics.take(5).map(::percent)
+                },
+            )
+        },
+    )
+}
+
+/** Total noise over the swept range, and the parts that make the most of it. */
+@Composable
+private fun NoiseTable(plots: List<Plot>) {
+    val totals = plots.mapNotNull { plot -> plot.noise?.let { plot.stepLabel to it } }
+    if (totals.isEmpty()) return
+    val single = totals.singleOrNull()?.second
+    if (single != null) {
+        FigureTable(
+            "Total: ${Si.format(single.output, "V")} rms at the output, ${Si.format(single.input, single.inputUnit)} rms referred to the input",
+            listOf("At output", "Share"),
+            // Noise adds up in power.
+            single.parts.map { (part, rms) -> Triple(null, part, listOf(Si.formatFixed(rms, "V"), percent(rms * rms / (single.output * single.output)))) },
+        )
+    } else {
+        FigureTable(
+            "Total noise, rms",
+            listOf("Output", "Input", "Most from"),
+            totals.map { (step, t) ->
+                Triple(null, step.orEmpty(), listOf(Si.formatFixed(t.output, "V"), Si.formatFixed(t.input, t.inputUnit), t.parts.firstOrNull()?.first ?: "—"))
+            },
+        )
+    }
+}
+
+private class ReadoutRow(val label: String, val color: Color, val valueAt: (Double) -> String?) {
+    constructor(label: String, color: Color, vector: Vector, x: DoubleArray, ac: Boolean) : this(label, color, { at ->
+        if (ac) {
+            val mag = interpolate(x, DoubleArray(vector.size) { vector.magnitudeDb(it) }, at)
+            val ph = interpolate(x, DoubleArray(vector.size) { vector.phaseDegrees(it) }, at)
+            if (mag == null || ph == null) null else "%.2f dB  %.1f°".format(mag, ph)
+        } else {
+            interpolate(x, vector.real, at)?.let { Si.format(it, vector.quantity.unit, 4) }
+        }
+    })
+}
 
 @Composable
 private fun CursorReadout(rows: List<ReadoutRow>, cursors: Cursors, xUnit: String) {
@@ -427,15 +567,7 @@ private fun CursorReadout(rows: List<ReadoutRow>, cursors: Cursors, xUnit: Strin
             Text(header, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
             LazyColumn(contentPadding = PaddingValues(top = 4.dp)) {
                 items(rows) { row ->
-                    fun valueAt(x: Double?): String {
-                        if (x == null) return ""
-                        if (row.ac) {
-                            val mag = interpolate(row.x, DoubleArray(row.vector.size) { row.vector.magnitudeDb(it) }, x) ?: return "—"
-                            val ph = interpolate(row.x, DoubleArray(row.vector.size) { row.vector.phaseDegrees(it) }, x) ?: return "—"
-                            return "%.2f dB  %.1f°".format(mag, ph)
-                        }
-                        return interpolate(row.x, row.vector.real, x)?.let { Si.format(it, row.vector.quantity.unit, 4) } ?: "—"
-                    }
+                    fun valueAt(x: Double?): String = if (x == null) "" else row.valueAt(x) ?: "—"
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(10.dp).background(row.color, CircleShape))
                         Spacer(Modifier.width(8.dp))

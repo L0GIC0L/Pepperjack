@@ -125,6 +125,7 @@ enum class AnalysisType(val label: String) {
     TRAN("Transient"),
     AC("AC sweep"),
     DC("DC sweep"),
+    NOISE("Noise over frequency"),
 }
 
 @Serializable
@@ -143,8 +144,12 @@ data class AnalysisConfig(
     val dcStart: String = "0",
     val dcStop: String = "5",
     val dcStep: String = "0.1",
+    /** The net whose noise is measured; empty for the first voltage probe's that is not on the source. Noise sweeps as AC does. */
+    val noiseOutput: String = "",
+    val noiseSource: String = "V1",
 ) {
-    fun toSpice(): String = when (type) {
+    /** [probedNet] is the net [noiseOutput] stands for when it is empty. */
+    fun toSpice(probedNet: String = "out"): String = when (type) {
         AnalysisType.OP -> ".op"
         AnalysisType.TRAN -> buildString {
             append(".tran ").append(tranStep).append(' ').append(tranStop)
@@ -158,6 +163,8 @@ data class AnalysisConfig(
         }
         AnalysisType.AC -> ".ac $acSweep $acPoints $acStart $acStop"
         AnalysisType.DC -> ".dc $dcSource $dcStart $dcStop $dcStep"
+        // The last 1 asks for the noise of every part.
+        AnalysisType.NOISE -> ".noise v(${noiseOutput.trim().ifEmpty { probedNet }}) $noiseSource $acSweep $acPoints $acStart $acStop 1"
     }
 }
 

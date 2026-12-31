@@ -167,4 +167,31 @@ class NetlisterTest {
         )
         assertEquals(".dc V1 0 5 0.1", AnalysisConfig(AnalysisType.DC).toSpice())
     }
+
+    @Test
+    fun noiseIsMeasuredAtTheFirstProbeFromASourceWithAnAcValue() {
+        val parts = listOf(
+            part(PartKind.VOLTAGE, "V1", 0, 0, value = "SINE(0 1 1k)"),
+            part(PartKind.RESISTOR, "R1", 4, 0, value = "1k"),
+            part(PartKind.GROUND, "G1", 0, 4),
+        )
+        val wires = listOf(wire(0, 0, 4, 0), wire(0, 4, 4, 4))
+        val noise = AnalysisConfig(AnalysisType.NOISE, acPoints = 10, acStart = "10", acStop = "100k")
+        val probe = Probe(ProbeType.VOLTAGE, 2, 0)
+        val probed = Netlister.netlist(circuit(parts, wires, probes = listOf(probe), analysis = noise))
+        assertTrue(probed.text, ".noise v(n001) V1 dec 10 10 100k 1" in lines(probed))
+        assertTrue(probed.text, "V1 N001 0 SINE(0 1 1k) AC 1" in lines(probed))
+        assertEquals(emptyList<String>(), probed.warnings)
+
+        val named = Netlister.netlist(circuit(parts, wires, analysis = noise.copy(noiseOutput = "n001")))
+        assertTrue(named.text, ".noise v(n001) V1 dec 10 10 100k 1" in lines(named))
+        assertEquals(1, Netlister.netlist(circuit(parts, wires, analysis = noise)).warnings.size)
+        // A probe on the source is taken only when there is no other.
+        val load = listOf(part(PartKind.RESISTOR, "R2", 4, 4, value = "1k"), part(PartKind.GROUND, "G2", 4, 8))
+        val both = listOf(probe, Probe(ProbeType.VOLTAGE, 4, 4))
+        val divided = Netlister.netlist(circuit(parts + load, wires.take(1), probes = both, analysis = noise))
+        assertTrue(divided.text, ".noise v(n002) V1 dec 10 10 100k 1" in lines(divided))
+        // A bias point needs no AC value.
+        assertTrue(lines(Netlister.netlist(circuit(parts, wires, analysis = noise), live = true)).none { "AC 1" in it })
+    }
 }

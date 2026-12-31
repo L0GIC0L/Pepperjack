@@ -96,6 +96,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.l0gic0l.pepperjack.AppContainer
 import io.github.l0gic0l.pepperjack.data.Settings
 import io.github.l0gic0l.pepperjack.data.TagDetail
+import io.github.l0gic0l.pepperjack.model.AnalysisConfig
 import io.github.l0gic0l.pepperjack.model.Circuit
 import io.github.l0gic0l.pepperjack.model.CircuitKind
 import io.github.l0gic0l.pepperjack.model.CustomSymbol
@@ -430,6 +431,11 @@ fun EditorScreen(
             sourceNames = circuit.schematic.parts
                 .filter { it.kind == PartKind.VOLTAGE || it.kind == PartKind.CURRENT }
                 .map { Netlister.spiceName(it) },
+            probedNet = remember(circuit.schematic) {
+                val netlist = Netlister.netlist(circuit.copy(analysis = AnalysisConfig()))
+                val lookup = { source: String -> Netlister.probedNet(circuit.schematic, netlist.probeVectors, netlist.pinNets, source) }
+                lookup
+            },
             onDismiss = { sheet = null },
             onApply = { config, dialect ->
                 sheet = null

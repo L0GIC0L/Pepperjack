@@ -63,6 +63,18 @@ class EngineInstrumentedTest {
         }
     }
 
+    /** The figures are desktop ngspice 47's. */
+    @Test
+    fun noiseIsSharedOutOverTheParts(): Unit = runBlocking {
+        val netlist = Netlister.netlist(Examples.all.first { it.title == "Amplifier noise" }.build())
+        val plot = container.engine.run(netlist.text, SpiceDialect.Default, netlist.probeVectors, netlist.warnings).plots.single()
+        val noise = plot.noise!!
+        assertTrue("${noise.output}", noise.output in 4.9e-6..5.05e-6)
+        assertTrue("${noise.input}", noise.input in 1.57e-6..1.63e-6)
+        assertTrue("${noise.parts}", noise.parts.map { it.first }.take(3) == listOf("R4", "R3", "Q1"))
+        assertTrue("${plot.vectors.map { it.label }}", plot.vectors.map { it.label }.containsAll(listOf("Output noise", "Input noise", "R4")))
+    }
+
     /** Live netlists of every schematic example simulate and map onto their wires. */
     @Test
     fun liveViewForEverySchematicExample(): Unit = runBlocking {

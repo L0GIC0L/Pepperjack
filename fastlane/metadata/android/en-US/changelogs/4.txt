@@ -1,0 +1,3 @@
+See the spectrum of a waveform: choose Frequency as the X axis of a transient. A table shows its distortion (THD) and harmonics.
+
+New noise analysis: the noise at an output over frequency, and how much of it each part makes. The new Amplifier noise example shows it.

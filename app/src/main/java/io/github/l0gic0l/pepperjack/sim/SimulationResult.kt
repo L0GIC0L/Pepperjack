@@ -6,22 +6,25 @@ import kotlin.math.hypot
 import kotlin.math.log10
 
 enum class Quantity(val unit: String) {
-    VOLTAGE("V"), CURRENT("A"), TIME("s"), FREQUENCY("Hz"), OTHER("");
+    VOLTAGE("V"), CURRENT("A"), TIME("s"), FREQUENCY("Hz"),
+    VOLTAGE_DENSITY("V/√Hz"), CURRENT_DENSITY("A/√Hz"), OTHER("");
 
     companion object {
-        /** Maps ngspice's simvectype (SV_TIME = 1, SV_FREQUENCY, SV_VOLTAGE, SV_CURRENT). */
+        /** Maps ngspice's simvectype (SV_TIME = 1, SV_FREQUENCY, SV_VOLTAGE, SV_CURRENT, and the densities). */
         fun fromSpiceType(type: Int) = when (type) {
             1 -> TIME
             2 -> FREQUENCY
             3 -> VOLTAGE
             4 -> CURRENT
+            5 -> VOLTAGE_DENSITY
+            6 -> CURRENT_DENSITY
             else -> OTHER
         }
     }
 }
 
 enum class PlotKind(val label: String) {
-    OP("Operating point"), TRAN("Transient"), AC("AC"), DC("DC sweep"), OTHER("Analysis");
+    OP("Operating point"), TRAN("Transient"), AC("AC"), DC("DC sweep"), NOISE("Noise"), OTHER("Analysis");
 
     companion object {
         fun fromPlotName(name: String): PlotKind = when {
@@ -29,6 +32,7 @@ enum class PlotKind(val label: String) {
             name.startsWith("ac") -> AC
             name.startsWith("dc") -> DC
             name.startsWith("op") -> OP
+            name.startsWith("noise") -> NOISE
             else -> OTHER
         }
     }
@@ -39,6 +43,8 @@ class Vector(
     val quantity: Quantity,
     val real: DoubleArray,
     val imag: DoubleArray? = null,
+    /** A name to show in place of the one made from [name]. */
+    private val title: String? = null,
 ) {
     val size: Int get() = real.size
     val isComplex: Boolean get() = imag != null
@@ -53,7 +59,7 @@ class Vector(
 
     /** What LTspice would call the trace: V(out), I(V1), I(R1). */
     val label: String
-        get() = when {
+        get() = title ?: when {
             name.startsWith("vprobe_") && name.endsWith("#branch") ->
                 "I(${name.removePrefix("vprobe_").removeSuffix("#branch").uppercase()})"
             name.endsWith("#branch") -> "I(${name.removeSuffix("#branch").uppercase()})"
@@ -80,6 +86,8 @@ data class Plot(
     val vectors: List<Vector>,
     /** The .step value this plot belongs to, e.g. "R=2k". */
     val stepLabel: String? = null,
+    /** What a [PlotKind.NOISE] plot adds up to. */
+    val noise: NoiseTotals? = null,
 )
 
 data class LogLine(val text: String, val isError: Boolean)
