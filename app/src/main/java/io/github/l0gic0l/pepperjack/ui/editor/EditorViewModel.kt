@@ -258,6 +258,11 @@ class EditorViewModel(private val container: AppContainer, private val circuitId
         c.copy(schematic = c.schematic.copy(parts = c.schematic.parts.map { if (it.id == id) it.copy(meter = mode) else it }))
     }
 
+    /** The measurements shown with the results; they are kept with the circuit. */
+    fun setMeasures(kind: PlotKind, mask: Int) = mutate(recordUndo = false, resimulate = false) {
+        if (kind == PlotKind.AC) it.copy(bodeMeasures = mask) else it.copy(measures = mask)
+    }
+
     /** Places a part dragged in from the parts tray, and selects it. */
     fun dropPart(choice: PartChoice, point: GridPoint) {
         val part = place(choice.kind, choice.symbol, point, rotation = 0, mirrored = false) ?: return

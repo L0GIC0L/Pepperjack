@@ -89,7 +89,7 @@ Pepperjack also fills two LTspice gaps that ngspice has:
   shown; a DC circuit rolls along over the last ten seconds, so flipping a
   switch or turning a knob shows as a step.
   - Measure: pick any of mean (DC), RMS, AC RMS, peak to peak, minimum,
-    maximum, frequency and period, and the scope tabulates them for every
+    maximum, frequency, period, rise and fall time and overshoot, and the scope tabulates them for every
     channel. Mean and RMS are weighted by time, as on a bench scope.
   - Cursors: two time cursors, A and B, to drag or tap into place. The table
     shows each channel at A and at B and the difference, with Δt and 1/Δt,
@@ -248,8 +248,11 @@ Pepperjack also fills two LTspice gaps that ngspice has:
   chosen traces plot against it, such as a supply's output voltage against
   its load current, or a Lissajous figure.
 - Measure on a transient: the same measurements as the scope (mean, RMS, AC
-  RMS, peak to peak, min, max, frequency, period) for every plotted trace,
-  over the run or between cursors A and B.
+  RMS, peak to peak, min, max, frequency, period, rise and fall time,
+  overshoot) for every plotted trace, over the run or between cursors A and B.
+- Measure on an AC sweep: highest gain, bandwidth and its corners, unity gain
+  frequency, and the phase and gain margin of a loop gain. The measurements
+  you pick are saved with the circuit.
 - Spectrum: set the x axis of a transient to Frequency. A table gives each
   trace's total harmonic distortion and harmonics, over the run or between
   its cursors.

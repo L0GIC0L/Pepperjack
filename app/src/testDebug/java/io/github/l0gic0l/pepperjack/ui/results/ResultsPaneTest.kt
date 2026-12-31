@@ -54,6 +54,8 @@ class ResultsPaneTest {
     private var result by mutableStateOf<SimulationResult?>(null)
     private var kept by mutableStateOf<SimulationResult?>(null)
 
+    private var measures by mutableStateOf(emptyMap<PlotKind, Int>())
+
     private fun show(plots: List<Plot>, spread: Boolean, vararg traces: String) {
         result = SimulationResult(plots, emptyList(), emptyList(), null, spread = spread)
         compose.setContent {
@@ -61,7 +63,7 @@ class ResultsPaneTest {
                 Surface {
                     ResultsPane(
                         result, kept, { kept = if (it) result else null }, false, null,
-                        mapOf(plots.first().kind to traces.toSet()), { _, _ -> }, {}, { exported = it },
+                        mapOf(plots.first().kind to traces.toSet()), { _, _ -> }, { measures[it] ?: 0 }, { kind, mask -> measures = measures + (kind to mask) }, {}, { exported = it },
                     )
                 }
             }
@@ -217,5 +219,28 @@ class ResultsPaneTest {
         picture("sheet-tolerances")
         compose.onNodeWithText("Apply").performClick()
         assertEquals(Repeat.TOLERANCE, applied?.repeat)
+    }
+
+    @Test
+    fun aBodePlotGivesItsBandwidthAndMargins() {
+        val f = DoubleArray(601) { 10.0.pow(it / 100.0) }
+        fun loop(dc: Double, pole: Double): Vector {
+            val pairs = f.map { x ->
+                val angle = -3 * kotlin.math.atan(x / pole)
+                val size = dc / sqrt(1 + (x / pole).pow(2)).pow(3)
+                size * kotlin.math.cos(angle) to size * sin(angle)
+            }
+            return Vector("loop", Quantity.VOLTAGE, DoubleArray(f.size) { pairs[it].first }, DoubleArray(f.size) { pairs[it].second })
+        }
+        show(Plot("ac1", "Loop gain", PlotKind.AC, Vector("frequency", Quantity.FREQUENCY, f), listOf(loop(4.0, 1e3))), "loop")
+        compose.onNodeWithText("Measure").performClick()
+        for (name in listOf("Bandwidth, −3 dB", "Phase margin of a loop gain", "Gain margin of a loop gain")) compose.onNodeWithText(name).performClick()
+        picture("results-bode-menu")
+        compose.onNodeWithText("Done").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("27.1°").assertExists()
+        compose.onNodeWithText("6.0 dB").assertExists()
+        assertEquals(setOf(PlotKind.AC), measures.keys)
+        picture("results-bode")
     }
 }

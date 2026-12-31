@@ -78,6 +78,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.l0gic0l.pepperjack.sim.BodeMeasure
+import io.github.l0gic0l.pepperjack.sim.BodeStats
 import io.github.l0gic0l.pepperjack.sim.Distortion
 import io.github.l0gic0l.pepperjack.sim.Measure
 import io.github.l0gic0l.pepperjack.sim.Plot
@@ -121,6 +123,9 @@ fun ResultsPane(
     progress: String?,
     traces: Map<PlotKind, Set<String>>,
     onToggleTrace: (PlotKind, String) -> Unit,
+    /** The measurements chosen for this circuit: bits of [Measure] for a waveform, and of [BodeMeasure] for a Bode plot. */
+    measures: (PlotKind) -> Int,
+    onMeasures: (PlotKind, Int) -> Unit,
     onRun: () -> Unit,
     onExport: (List<Plot>) -> Unit,
     modifier: Modifier = Modifier,
@@ -167,7 +172,7 @@ fun ResultsPane(
                 val keep: @Composable () -> Unit = { KeepButton(kept != null, kept === result, onKeep) }
                 when (kind) {
                     PlotKind.OP -> OperatingPointTable(plots, before, keep)
-                    else -> PlotView(kind, plots, before, result.spread, traces[kind].orEmpty(), { onToggleTrace(kind, it) }, keep, onExport)
+                    else -> PlotView(kind, plots, before, result.spread, traces[kind].orEmpty(), { onToggleTrace(kind, it) }, measures(kind), { onMeasures(kind, it) }, keep, onExport)
                 }
             }
         }
@@ -245,6 +250,8 @@ private fun PlotView(
     spread: Boolean,
     selected: Set<String>,
     onToggle: (String) -> Unit,
+    measureMask: Int,
+    onMeasure: (Int) -> Unit,
     keep: @Composable () -> Unit,
     onExport: (List<Plot>) -> Unit,
 ) {
@@ -252,7 +259,6 @@ private fun PlotView(
     val scheme = MaterialTheme.colorScheme
     val chartColors = ChartColors(grid = scheme.outlineVariant.copy(alpha = 0.6f), axis = scheme.outline, label = scheme.onSurfaceVariant, cursor = scheme.tertiary)
     val cursors = remember(plots) { Cursors() }
-    var measureMask by rememberSaveable { mutableIntStateOf(0) }
     val window = remember(plots) { ChartWindow() }
     val phaseWindow = remember(plots) { ChartWindow() }
     val first = plots.first()
@@ -326,7 +332,8 @@ private fun PlotView(
                     xName = it?.name
                 }
             }
-            if (kind == PlotKind.TRAN && !spectral && series.isNotEmpty()) MeasureMenu(measureMask) { measureMask = it }
+            if (kind == PlotKind.TRAN && !spectral && series.isNotEmpty()) MeasureMenu(measureMask, onMask = onMeasure)
+            if (kind == PlotKind.AC && series.isNotEmpty()) MeasureMenu(measureMask, BodeMeasure.entries.map { it.label }, onMeasure)
             keep()
             val shown = if (spectral) spectrumCursors else cursors
             if (shown.a != null || shown.b != null) TextButton(onClick = { shown.clear() }) { Text("Clear cursors") }
@@ -390,25 +397,39 @@ private fun PlotView(
                 cursors, xUnit,
             )
         }
-        val measures = Measure.fromMask(measureMask)
-        if (kind == PlotKind.TRAN && !spectral && series.isNotEmpty() && measures.isNotEmpty()) {
-            val rows = series.map { s ->
-                val stats = remember(s.vector, s.plot, from, to) { WaveStats.of(xs(s.plot), s.vector.real, from, to) }
-                StatsRow(s.label, s.color, s.vector.quantity.unit, stats)
+        if (series.isNotEmpty() && measureMask != 0 && (kind == PlotKind.AC || kind == PlotKind.TRAN && !spectral)) {
+            val waves = Measure.fromMask(measureMask)
+            val bode = BodeMeasure.fromMask(measureMask)
+            // What each run measures, and how it reads.
+            val columns = if (kind == PlotKind.AC) bode.map { it.short } else waves.map { it.short }
+            fun texts(s: Series, values: List<Double?>) =
+                if (kind == PlotKind.AC) bode.mapIndexed { i, m -> m.text(values[i]) } else waves.mapIndexed { i, m -> m.text(values[i], s.vector.quantity.unit) }
+            val all = series + earlier
+            val figures = remember(all.map { it.vector }, from, to, measureMask) {
+                all.associate { s ->
+                    s.vector to if (kind == PlotKind.AC) {
+                        val stats = BodeStats.of(xs(s.plot), s.vector, from, to)
+                        bode.map { stats?.get(it) }
+                    } else {
+                        val stats = WaveStats.of(xs(s.plot), s.vector.real, from, to)
+                        waves.map { stats?.get(it) }
+                    }
+                }
             }
-            val keptRows = earlier.map { s ->
-                StatsRow(s.label, s.color, s.vector.quantity.unit, remember(s.vector, s.plot, from, to) { WaveStats.of(xs(s.plot), s.vector.real, from, to) })
-            }
-            val shown = if (!spread) rows else listed.filterNot { it.kept }.flatMap { s ->
-                val all = rows.filterIndexed { i, _ -> series[i].vector.name == s.vector.name }.mapNotNull { it.stats }
-                val unit = s.vector.quantity.unit
+            val rows = listed.flatMap { s ->
+                val own = Triple(s.color, s.label, texts(s, figures.getValue(s.vector)))
+                if (!spread || s.kept) return@flatMap listOf(own)
+                val runs = runsOf(s).map { figures.getValue(it.vector) }
                 listOf(
-                    rows[series.indexOf(s)],
-                    StatsRow("lowest", Color.Transparent, unit) { m -> all.mapNotNull { it[m] }.minOrNull() },
-                    StatsRow("highest", Color.Transparent, unit) { m -> all.mapNotNull { it[m] }.maxOrNull() },
+                    own,
+                    Triple(null, "lowest", texts(s, columns.indices.map { i -> runs.mapNotNull { it[i] }.minOrNull() })),
+                    Triple(null, "highest", texts(s, columns.indices.map { i -> runs.mapNotNull { it[i] }.maxOrNull() })),
                 )
             }
-            StatsTable(shown + keptRows, measures, betweenCursors = narrowed)
+            FigureTable(
+                if (narrowed) "Measured between cursors A and B" else "Measured over the whole ${if (kind == PlotKind.AC) "sweep" else "run"} (place cursors A and B to narrow it)",
+                columns, rows,
+            )
         }
         if (kind == PlotKind.NOISE) NoiseTable(plots, before)
         if (listed.size > 1) {
@@ -479,18 +500,6 @@ private fun XAxisMenu(
             }
         }
     }
-}
-
-private class StatsRow(val label: String, val color: Color, val unit: String, val stats: WaveStats? = null, val value: (Measure) -> Double? = { stats?.get(it) })
-
-/** The chosen measurements of each plotted trace, over the run or between cursors A and B. */
-@Composable
-private fun StatsTable(rows: List<StatsRow>, measures: List<Measure>, betweenCursors: Boolean) {
-    FigureTable(
-        if (betweenCursors) "Measured between cursors A and B" else "Measured over the whole run (place cursors A and B to narrow it)",
-        measures.map { it.short },
-        rows.map { row -> Triple(row.color, row.label, measures.map { m -> Si.formatFixed(row.value(m) ?: Double.NaN, m.unit(row.unit)) }) },
-    )
 }
 
 private class SpectrumLine(val label: String, val color: Color, val listed: Boolean, val kept: Boolean, val vector: Vector, val spectrum: Spectrum?, val distortion: Distortion?) {
