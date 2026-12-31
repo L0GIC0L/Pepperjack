@@ -76,6 +76,7 @@ import io.github.l0gic0l.pepperjack.model.PotValue
 import io.github.l0gic0l.pepperjack.model.ProbeReading
 import io.github.l0gic0l.pepperjack.model.ProbeValue
 import io.github.l0gic0l.pepperjack.model.Schematic
+import io.github.l0gic0l.pepperjack.model.Repeat
 import io.github.l0gic0l.pepperjack.model.SpiceDialect
 import io.github.l0gic0l.pepperjack.model.SwitchValue
 import io.github.l0gic0l.pepperjack.model.TransformerValue
@@ -83,6 +84,8 @@ import io.github.l0gic0l.pepperjack.model.ValueEditor
 import io.github.l0gic0l.pepperjack.model.def
 import io.github.l0gic0l.pepperjack.spice.ModelFamily
 import io.github.l0gic0l.pepperjack.spice.SpiceModels
+import io.github.l0gic0l.pepperjack.spice.Variations
+import io.github.l0gic0l.pepperjack.util.Si
 import io.github.l0gic0l.pepperjack.ui.expressive.ConnectedChoice
 import io.github.l0gic0l.pepperjack.ui.schematic.drawSchematicPreview
 import io.github.l0gic0l.pepperjack.ui.theme.LocalCircuitColors
@@ -537,6 +540,8 @@ fun AnalysisSheet(
     defaultDialect: SpiceDialect,
     isSchematic: Boolean,
     sourceNames: List<String>,
+    /** Reference and value of the parts that a sweep can change. */
+    sweepable: List<Pair<String, Double>>,
     /** The probed net to measure noise at, by the name of the noise source. */
     probedNet: (String) -> String?,
     onDismiss: () -> Unit,
@@ -607,6 +612,7 @@ fun AnalysisSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                RepeatSettings(draft, sweepable) { draft = it }
             } else {
                 Text(
                     "Analyses come from the netlist itself (.tran, .ac, .dc, .op, .noise, .step and .control blocks).",
@@ -621,6 +627,75 @@ fun AnalysisSheet(
                 TextButton(onClick = onDismiss) { Text("Cancel") }
                 Spacer(Modifier.size(8.dp))
                 Button(onClick = { onApply(draft, chosenDialect) }) { Text("Apply") }
+            }
+        }
+    }
+}
+
+/** Whether to run once, for several values of a part, or with every part within its tolerance. */
+@Composable
+private fun RepeatSettings(draft: AnalysisConfig, sweepable: List<Pair<String, Double>>, onChange: (AnalysisConfig) -> Unit) {
+    Text("Runs", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+    fun sweepOf(ref: String): AnalysisConfig {
+        val value = sweepable.firstOrNull { it.first == ref }?.second ?: return draft.copy(repeat = Repeat.SWEEP, sweepPart = ref)
+        return draft.copy(
+            repeat = Repeat.SWEEP, sweepPart = ref,
+            sweepFrom = Si.formatSpice(value / 2), sweepTo = if (value == 0.0) "5" else Si.formatSpice(value * 2),
+        )
+    }
+    val choice = when (draft.repeat) {
+        Repeat.ONCE -> 0
+        Repeat.SWEEP -> 1
+        else -> 2
+    }
+    ConnectedChoice(listOf("Once", "Sweep a part", "Tolerances"), choice) {
+        when (it) {
+            0 -> onChange(draft.copy(repeat = Repeat.ONCE))
+            1 -> onChange(if (sweepable.any { p -> p.first == draft.sweepPart }) draft.copy(repeat = Repeat.SWEEP) else sweepOf(sweepable.firstOrNull()?.first ?: ""))
+            else -> if (choice != 2) onChange(draft.copy(repeat = Repeat.TOLERANCE))
+        }
+    }
+    when (draft.repeat) {
+        Repeat.ONCE -> {}
+        Repeat.SWEEP -> if (sweepable.isEmpty()) {
+            Text("A sweep needs a resistor, capacitor, inductor or source with a number as its value.")
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                SourcePicker("Sweep", draft.sweepPart, sweepable.map { it.first }) { onChange(sweepOf(it)) }
+                NumberField("Runs", draft.sweepPoints.toString(), Modifier.weight(1f)) { text ->
+                    onChange(draft.copy(sweepPoints = text.filter(Char::isDigit).toIntOrNull()?.coerceIn(1, Variations.MAX_RUNS) ?: draft.sweepPoints))
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NumberField("From", draft.sweepFrom, Modifier.weight(1f)) { onChange(draft.copy(sweepFrom = it)) }
+                NumberField("To", draft.sweepTo, Modifier.weight(1f)) { onChange(draft.copy(sweepTo = it)) }
+            }
+            ConnectedChoice(listOf("Even steps", "Even ratios"), if (draft.sweepLog) 1 else 0) { onChange(draft.copy(sweepLog = it == 1)) }
+        }
+        Repeat.TOLERANCE, Repeat.LIMITS -> {
+            ConnectedChoice(listOf("At random", "At the limits"), if (draft.repeat == Repeat.LIMITS) 1 else 0) {
+                onChange(draft.copy(repeat = if (it == 1) Repeat.LIMITS else Repeat.TOLERANCE))
+            }
+            Text(
+                if (draft.repeat == Repeat.LIMITS) {
+                    "Puts every part at one end of its tolerance or the other, in all combinations for up to six parts and in 64 of them for more."
+                } else {
+                    "Gives every part a value somewhere within its tolerance, a new one in each run (Monte Carlo)."
+                },
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NumberField("Resistors ± %", draft.toleranceR, Modifier.weight(1f)) { onChange(draft.copy(toleranceR = it)) }
+                NumberField("Capacitors ± %", draft.toleranceC, Modifier.weight(1f)) { onChange(draft.copy(toleranceC = it)) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NumberField("Inductors ± %", draft.toleranceL, Modifier.weight(1f)) { onChange(draft.copy(toleranceL = it)) }
+                NumberField("Sources ± %", draft.toleranceSource, Modifier.weight(1f)) { onChange(draft.copy(toleranceSource = it)) }
+            }
+            if (draft.repeat == Repeat.TOLERANCE) {
+                NumberField("Runs", draft.toleranceRuns.toString()) { text ->
+                    onChange(draft.copy(toleranceRuns = text.filter(Char::isDigit).toIntOrNull()?.coerceIn(1, Variations.MAX_RUNS) ?: draft.toleranceRuns))
+                }
             }
         }
     }

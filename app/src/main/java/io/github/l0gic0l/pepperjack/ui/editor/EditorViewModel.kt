@@ -32,6 +32,7 @@ import io.github.l0gic0l.pepperjack.sim.Quantity
 import io.github.l0gic0l.pepperjack.sim.SimulationResult
 import io.github.l0gic0l.pepperjack.spice.Connectivity
 import io.github.l0gic0l.pepperjack.spice.Netlister
+import io.github.l0gic0l.pepperjack.spice.Variations
 import io.github.l0gic0l.pepperjack.ui.live.LiveColorMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -542,8 +543,14 @@ class EditorViewModel(private val container: AppContainer, private val circuitId
             try {
                 val dialect = circuit.dialect ?: defaultDialect
                 val result = if (circuit.kind == CircuitKind.SCHEMATIC) {
-                    val netlist = Netlister.netlist(circuit, container.library.index())
-                    container.engine.run(netlist.text, dialect, netlist.probeVectors, netlist.warnings)
+                    val index = container.library.index()
+                    val (runs, warnings) = Variations.of(circuit)
+                    val netlist = Netlister.netlist(runs.first().circuit, index)
+                    container.engine.run(
+                        runs.mapIndexed { i, run -> run.label to if (i == 0) netlist.text else Netlister.netlist(run.circuit, index).text },
+                        dialect, netlist.probeVectors, warnings + netlist.warnings,
+                        spread = runs.first().label == Variations.NOMINAL,
+                    )
                 } else {
                     container.engine.run(circuit.netlist, dialect)
                 }

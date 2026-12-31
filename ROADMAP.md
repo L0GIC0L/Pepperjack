@@ -5,17 +5,17 @@ something turns out to be slow, ugly or wrong on a real phone.
 
 ## Done
 
+- **0.4.0** Tolerances: run a circuit many times at random (Monte Carlo) or with its parts at their limits (worst case),
+  and see the spread. A form for running a circuit once per value of a part.
 - **0.3.0** Spectrum and distortion of a waveform. Noise analysis, with the share of each part.
 
 ## Next
 
-- **Tolerances:** give parts a tolerance and run a circuit many times (Monte Carlo) or at its extremes (worst case), and
-  see the spread of the results.
-- **Sweep a value:** a form for running a circuit once per value of a part, in place of a typed `.step` line.
 - **Share a circuit:** the schematic as a picture, and as an LTspice `.asc` file.
 
 ## Later
 
+- A tolerance of its own for a single part. For now there is one for each kind of part.
 - Measurements that are kept with a circuit, such as rise time, overshoot, bandwidth, and gain and phase margin.
 - Keep a run and lay the next one over it.
 - Subcircuits drawn as a sheet of their own.

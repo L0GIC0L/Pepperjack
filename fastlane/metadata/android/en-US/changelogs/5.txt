@@ -1,0 +1,3 @@
+See how much a circuit changes with real parts: give resistors, capacitors, inductors and sources a tolerance, and run the circuit many times at random or with every part at its limit. The results show the spread around the circuit as drawn. The new Filter tolerances example shows it.
+
+Run a circuit once per value of a part, without typing a .step line. Both are in the analysis sheet, under Runs.

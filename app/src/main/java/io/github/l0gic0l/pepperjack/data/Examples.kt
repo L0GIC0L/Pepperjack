@@ -6,6 +6,7 @@ import io.github.l0gic0l.pepperjack.model.Circuit
 import io.github.l0gic0l.pepperjack.model.CircuitKind
 import io.github.l0gic0l.pepperjack.model.GridPoint
 import io.github.l0gic0l.pepperjack.model.PartKind
+import io.github.l0gic0l.pepperjack.model.Repeat
 import io.github.l0gic0l.pepperjack.model.SpiceDialect
 
 enum class ExampleCategory(val title: String) {
@@ -56,6 +57,9 @@ object Examples {
         Example("RL step response", "Current builds up in 10 mH through 100 Ω, τ = 100 µs", B) { rlStep() },
         // Filters and AC
         Example("RC low-pass filter", "AC sweep of a 1.6 kHz first-order filter", F) { rcFilter(ac = true) },
+        Example("Filter tolerances", "The RC low-pass with 5 % resistors and 10 % capacitors, 30 times over", F) {
+            rcFilter(ac = true).let { it.copy(name = "Filter tolerances", analysis = it.analysis.copy(repeat = Repeat.TOLERANCE)) }
+        },
         Example("RC high-pass filter", "AC sweep of a 1.6 kHz first-order high-pass", F) { rcHighPass() },
         Example("Series RLC resonance", "Peaks at 5.03 kHz", F) { seriesRlc() },
         Example("Sallen-Key low-pass", "Second-order, unity gain, about 1.1 kHz, Q ≈ 0.74 (TL072)", F) { sallenKey() },

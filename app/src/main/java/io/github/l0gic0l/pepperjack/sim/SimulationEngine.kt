@@ -44,6 +44,15 @@ class SimulationEngine(context: Context, private val workingDirectory: File) {
         dialect: SpiceDialect,
         probes: List<ProbeVector> = emptyList(),
         warnings: List<String> = emptyList(),
+    ): SimulationResult = run(listOf(null to netlist), dialect, probes, warnings)
+
+    /** Runs each of [netlists], by its label, and puts their plots together as steps. */
+    suspend fun run(
+        netlists: List<Pair<String?, String>>,
+        dialect: SpiceDialect,
+        probes: List<ProbeVector> = emptyList(),
+        warnings: List<String> = emptyList(),
+        spread: Boolean = false,
     ): SimulationResult = mutex.withLock {
         withContext(Dispatchers.IO) {
             val started = SystemClock.elapsedRealtime()
@@ -51,16 +60,19 @@ class SimulationEngine(context: Context, private val workingDirectory: File) {
             if (engine is EngineStatus.Unavailable) {
                 return@withContext SimulationResult(emptyList(), emptyList(), warnings, engine.reason)
             }
-            val deck = Preprocessor.prepare(netlist, dialect)
+            val deck = Preprocessor.prepare(netlists, dialect)
+            var kept = 0L
+            var full = false
             val log = mutableListOf<LogLine>()
             val plots = mutableListOf<Plot>()
             var error: String? = null
-            val hasControlBlock = Regex("""(?im)^\s*\.control\b""").containsMatchIn(netlist)
+            val hasControlBlock = Regex("""(?im)^\s*\.control\b""").containsMatchIn(netlists.first().second)
             workingDirectory.mkdirs()
             NgSpiceNative.setWorkingDirectory(workingDirectory.absolutePath)
 
             try {
-                for (step in deck.runs) {
+                for ((number, step) in deck.runs.withIndex()) {
+                    val count = if (deck.runs.size > 1) "Run ${number + 1} of ${deck.runs.size}" else null
                     ensureActive()
                     quietly("destroy all")
                     quietly("remcirc")
@@ -85,7 +97,7 @@ class SimulationEngine(context: Context, private val workingDirectory: File) {
                         }
                         try {
                             while (!NgSpiceNative.waitForBackground(100)) {
-                                _progress.value = NgSpiceNative.status().ifBlank { null }
+                                _progress.value = listOfNotNull(count, NgSpiceNative.status().ifBlank { null }).joinToString(" · ").ifEmpty { null }
                                 log += drain()
                                 ensureActive()
                             }
@@ -99,12 +111,20 @@ class SimulationEngine(context: Context, private val workingDirectory: File) {
                         error = "ngspice stopped unexpectedly. It will restart on the next run."
                         break
                     }
-                    plots += Noise.tidy(
+                    val found = Noise.tidy(
                         NgSpiceNative.allPlots()
                             .filter { it != "const" }
                             .mapNotNull { readPlot(it, step.label) }
                             .sortedWith(compareBy({ it.name.length }, { it.name })),
                     )
+                    // Many runs of a long transient would not fit in memory.
+                    plots += if (deck.runs.size == 1) found else found.map { p -> p.copy(vectors = p.vectors.filterNot { it.isInternal }) }
+                    kept = plots.sumOf { p -> p.vectors.sumOf { it.size.toLong() * (if (it.isComplex) 2 else 1) } }
+                    if (kept > MAX_VALUES && number < deck.runs.lastIndex) {
+                        full = true
+                        log += LogLine("Stopped after ${number + 1} of ${deck.runs.size} runs: the results take up too much memory.", isError = false)
+                        break
+                    }
                 }
             } finally {
                 _progress.value = null
@@ -118,11 +138,13 @@ class SimulationEngine(context: Context, private val workingDirectory: File) {
                 }
             }
             SimulationResult(
-                plots = plots.sortedWith(compareBy({ it.kind.ordinal }, { it.name })),
+                // Stable, so that the runs stay in order.
+                plots = plots.sortedWith(if (deck.runs.size > 1) compareBy { it.kind.ordinal } else compareBy({ it.kind.ordinal }, { it.name })),
                 log = log,
-                warnings = warnings + deck.warnings,
+                warnings = warnings + deck.warnings + if (full) listOf("Not all runs were done, as their results take up too much memory. A longer time step or fewer runs help.") else emptyList(),
                 error = error,
                 probes = probes,
+                spread = spread,
                 elapsedMs = SystemClock.elapsedRealtime() - started,
             )
         }
@@ -221,6 +243,9 @@ class SimulationEngine(context: Context, private val workingDirectory: File) {
 
     companion object {
         private const val TAG = "PepperjackEngine"
+
+        /** Numbers to keep of several runs: about 100 MB. */
+        private const val MAX_VALUES = 12_000_000L
         private const val PARSE_ERROR = "The netlist could not be parsed. See the log for the offending line."
 
         /** XSPICE code models bundled by scripts/build-ngspice-android.sh, in spinit order. */

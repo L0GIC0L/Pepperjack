@@ -112,6 +112,7 @@ import io.github.l0gic0l.pepperjack.sim.Plot
 import io.github.l0gic0l.pepperjack.sim.PlotKind
 import io.github.l0gic0l.pepperjack.spice.NetlistResult
 import io.github.l0gic0l.pepperjack.spice.Netlister
+import io.github.l0gic0l.pepperjack.spice.Variations
 import io.github.l0gic0l.pepperjack.ui.common.writeText
 import io.github.l0gic0l.pepperjack.ui.expressive.TabPages
 import io.github.l0gic0l.pepperjack.ui.live.LiveAnimator
@@ -431,6 +432,7 @@ fun EditorScreen(
             sourceNames = circuit.schematic.parts
                 .filter { it.kind == PartKind.VOLTAGE || it.kind == PartKind.CURRENT }
                 .map { Netlister.spiceName(it) },
+            sweepable = remember(circuit.schematic) { Variations.sweepable(circuit.schematic.parts).map { it.ref to Variations.valueOf(it)!! } },
             probedNet = remember(circuit.schematic) {
                 val netlist = Netlister.netlist(circuit.copy(analysis = AnalysisConfig()))
                 val lookup = { source: String -> Netlister.probedNet(circuit.schematic, netlist.probeVectors, netlist.pinNets, source) }

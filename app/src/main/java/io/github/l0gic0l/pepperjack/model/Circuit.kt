@@ -128,6 +128,18 @@ enum class AnalysisType(val label: String) {
     NOISE("Noise over frequency"),
 }
 
+/** Whether a circuit runs once, or many times with other values. */
+@Serializable
+enum class Repeat {
+    ONCE,
+    /** Once per value of one part. */
+    SWEEP,
+    /** With every part somewhere at random within its tolerance. */
+    TOLERANCE,
+    /** With every part at one end of its tolerance or the other. */
+    LIMITS,
+}
+
 @Serializable
 data class AnalysisConfig(
     val type: AnalysisType = AnalysisType.TRAN,
@@ -147,6 +159,18 @@ data class AnalysisConfig(
     /** The net whose noise is measured; empty for the first voltage probe's that is not on the source. Noise sweeps as AC does. */
     val noiseOutput: String = "",
     val noiseSource: String = "V1",
+    val repeat: Repeat = Repeat.ONCE,
+    val sweepPart: String = "",
+    val sweepFrom: String = "",
+    val sweepTo: String = "",
+    val sweepPoints: Int = 5,
+    val sweepLog: Boolean = false,
+    /** Tolerances in percent, by kind of part. */
+    val toleranceR: String = "5",
+    val toleranceC: String = "10",
+    val toleranceL: String = "10",
+    val toleranceSource: String = "0",
+    val toleranceRuns: Int = 30,
 ) {
     /** [probedNet] is the net [noiseOutput] stands for when it is empty. */
     fun toSpice(probedNet: String = "out"): String = when (type) {
