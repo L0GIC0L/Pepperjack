@@ -4,13 +4,17 @@ import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.l0gic0l.pepperjack.data.Examples
+import io.github.l0gic0l.pepperjack.model.AnalysisConfig
+import io.github.l0gic0l.pepperjack.model.AnalysisType
 import io.github.l0gic0l.pepperjack.model.CircuitKind
 import io.github.l0gic0l.pepperjack.model.PartKind
+import io.github.l0gic0l.pepperjack.model.Repeat
 import io.github.l0gic0l.pepperjack.model.SpiceDialect
 import io.github.l0gic0l.pepperjack.sim.EngineStatus
 import io.github.l0gic0l.pepperjack.sim.LiveView
 import io.github.l0gic0l.pepperjack.spice.ModelZoo
 import io.github.l0gic0l.pepperjack.spice.Netlister
+import io.github.l0gic0l.pepperjack.spice.Variations
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertNotNull
@@ -73,6 +77,24 @@ class EngineInstrumentedTest {
         assertTrue("${noise.input}", noise.input in 1.57e-6..1.63e-6)
         assertTrue("${noise.parts}", noise.parts.map { it.first }.take(3) == listOf("R4", "R3", "Q1"))
         assertTrue("${plot.vectors.map { it.label }}", plot.vectors.map { it.label }.containsAll(listOf("Output noise", "Input noise", "R4")))
+    }
+
+    /**
+     * 9 V over 10 k and 4.7 k, with both 10 % off, worked out by hand. The 10 MOhm of the
+     * voltmeter hangs over the lower one: 4.23 k is 4.2282 k and gives 2.4989 V over 11 k,
+     * 5.17 k is 5.1673 k and gives 3.2826 V over 9 k.
+     */
+    @Test
+    fun limitsOfADividerAreItsWorstCases(): Unit = runBlocking {
+        val circuit = Examples.all.first { it.title == "Voltage divider" }.build()
+            .copy(analysis = AnalysisConfig(type = AnalysisType.OP, repeat = Repeat.LIMITS, toleranceR = "10"))
+        val netlists = Variations.of(circuit).variants.map { it.label to Netlister.netlist(it.circuit) }
+        val result = container.engine.run(netlists.map { (label, n) -> label to n.text }, SpiceDialect.Default, netlists[0].second.probeVectors, spread = true)
+        assertTrue("${result.error}", result.succeeded && result.spread && result.plots.size == 5)
+        assertTrue("${result.plots[0].stepLabel}", result.plots[0].stepLabel == Variations.NOMINAL)
+        val out = result.plots[0].vectors.first { it.real[0] in 2.87..2.88 }.name
+        val volts = result.plots.map { plot -> plot.vectors.first { it.name == out }.real[0] }
+        assertTrue("$volts", volts.min() in 2.4988..2.4990 && volts.max() in 3.2825..3.2827)
     }
 
     /** Live netlists of every schematic example simulate and map onto their wires. */

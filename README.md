@@ -143,9 +143,9 @@ Pepperjack also fills two LTspice gaps that ngspice has:
   macro-models of the datasheet headline figures: gain-bandwidth, slew rate,
   output swing, dropout, current limit and propagation delay. Every model is
   checked in ngspice on each commit.
-- 59 examples in ten categories, searchable, with the ones made for live mode
+- 60 examples in ten categories, searchable, with the ones made for live mode
   marked: basics (divider, Kirchhoff, Wheatstone bridge, RC and RL steps),
-  filters (RC, RLC, Sallen-Key, twin-T notch), diodes (half-wave and bridge
+  filters (RC, RLC, Sallen-Key, twin-T notch, tolerances), diodes (half-wave and bridge
   rectifiers, zener regulator, clipper, clamp, doubler, a diode's I–V curve
   in XY), transistors (common-emitter, emitter follower, current mirror,
   differential pair, push-pull, relay driver with flyback diode, an SCR latch
@@ -253,6 +253,12 @@ Pepperjack also fills two LTspice gaps that ngspice has:
   its cursors.
 - Noise: the density at the output and referred to the input, the totals, and
   how much of it each part makes.
+- Sweep a part: one run per value, set in the analysis sheet, with the traces
+  overlaid.
+- Tolerances: up to 100 runs with the resistors, capacitors, inductors and DC
+  sources at random values within their tolerance (Monte Carlo), or at the ends
+  of it (worst case). The circuit as drawn stays on top of the spread, and the
+  cursors, the measurements and the operating point give the lowest and highest.
 - Bode plots (magnitude and phase) for AC, an operating-point table, and the
   full ngspice log.
 

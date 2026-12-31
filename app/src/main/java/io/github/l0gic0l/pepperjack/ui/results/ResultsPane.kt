@@ -157,8 +157,8 @@ fun ResultsPane(
             } else {
                 val plots = groups.getValue(kind)
                 when (kind) {
-                    PlotKind.OP -> OperatingPointTable(plots.first())
-                    else -> PlotView(kind, plots, traces[kind].orEmpty(), { onToggleTrace(kind, it) }, onExport)
+                    PlotKind.OP -> OperatingPointTable(plots)
+                    else -> PlotView(kind, plots, result.spread, traces[kind].orEmpty(), { onToggleTrace(kind, it) }, onExport)
                 }
             }
         }
@@ -230,6 +230,8 @@ private fun WarningsCard(warnings: List<String>) {
 private fun PlotView(
     kind: PlotKind,
     plots: List<Plot>,
+    /** The first plot is the circuit as drawn, and the others are runs within its tolerances, drawn faintly behind it. */
+    spread: Boolean,
     selected: Set<String>,
     onToggle: (String) -> Unit,
     onExport: (List<Plot>) -> Unit,
@@ -249,10 +251,18 @@ private fun PlotView(
     val series = plots.flatMapIndexed { stepIndex, plot ->
         chosen.mapIndexedNotNull { i, chosenVector ->
             val vector = plot.vectors.firstOrNull { it.name == chosenVector.name } ?: return@mapIndexedNotNull null
-            val label = vector.label + (plot.stepLabel?.let { " [$it]" } ?: "")
-            Series(vector, plot, traceColor(palette, i, chosen.size, stepIndex), label)
+            if (spread) {
+                Series(vector, plot, traceColor(palette, i, chosen.size, 0).copy(alpha = if (stepIndex == 0) 1f else 0.3f), vector.label)
+            } else {
+                val label = vector.label + (plot.stepLabel?.let { " [$it]" } ?: "")
+                Series(vector, plot, traceColor(palette, i, chosen.size, stepIndex), label)
+            }
         }
     }
+    // The nominal run on top of the others, and alone in the tables.
+    val drawn = if (spread) series.sortedBy { it.plot === first } else series
+    val listed = if (spread) series.filter { it.plot === first } else series
+    fun runsOf(s: Series) = series.filter { it.vector.name == s.vector.name }
     val xs = { plot: Plot -> plot.scale?.real ?: DoubleArray(plot.vectors.firstOrNull()?.size ?: 0) { it.toDouble() } }
     // An XY plot: another trace as the x axis in place of time or the sweep, e.g. V(out) against I(load).
     var xName by rememberSaveable(kind) { mutableStateOf<String?>(null) }
@@ -272,10 +282,10 @@ private fun PlotView(
             return@produceState
         }
         value = withContext(Dispatchers.Default) {
-            series.map { s ->
+            drawn.map { s ->
                 ensureActive()
                 val time = xs(s.plot)
-                SpectrumLine(s.label, s.color, s.vector, Spectrum.of(time, s.vector.real, from, to), Distortion.of(time, s.vector.real, from, to))
+                SpectrumLine(s.label, s.color, !spread || s.plot === first, s.vector, Spectrum.of(time, s.vector.real, from, to), Distortion.of(time, s.vector.real, from, to))
             }
         }
     }
@@ -284,7 +294,7 @@ private fun PlotView(
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 4.dp)) {
             Text(
-                (if (kind == PlotKind.NOISE) "Noise density, " + series.map { it.vector.quantity.unit }.distinct().joinToString(" and ").ifEmpty { "V/√Hz" } else first.title) + if (plots.size > 1) " · ${plots.size} steps" else "",
+                (if (kind == PlotKind.NOISE) "Noise density, " + series.map { it.vector.quantity.unit }.distinct().joinToString(" and ").ifEmpty { "V/√Hz" } else first.title) + if (plots.size > 1) " · ${if (spread) "${plots.size - 1} runs" else "${plots.size} steps"}" else "",
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
@@ -318,14 +328,14 @@ private fun PlotView(
                     WaveformChart(spectra, "Hz", "dB", true, spectrumCursors, spectrumWindow, chartColors, Modifier.fillMaxSize())
                 }
             } else if (kind == PlotKind.NOISE) {
-                val densities = series.map { s -> Trace(s.label, s.color, xs(s.plot), DoubleArray(s.vector.size) { log10(s.vector.real[it]) }) }
+                val densities = drawn.map { s -> Trace(s.label, s.color, xs(s.plot), DoubleArray(s.vector.size) { log10(s.vector.real[it]) }) }
                 WaveformChart(densities, xUnit, "", logX, cursors, window, chartColors, Modifier.fillMaxSize(), logY = true)
             } else if (kind == PlotKind.AC) {
                 Column {
-                    val magnitude = series.map { s ->
+                    val magnitude = drawn.map { s ->
                         Trace(s.label, s.color, xs(s.plot), DoubleArray(s.vector.size) { s.vector.magnitudeDb(it) })
                     }
-                    val phase = series.map { s ->
+                    val phase = drawn.map { s ->
                         Trace(s.label, s.color, xs(s.plot), DoubleArray(s.vector.size) { s.vector.phaseDegrees(it) })
                     }
                     WaveformChart(magnitude, xUnit, "dB", logX, cursors, window, chartColors, Modifier.weight(1f).fillMaxWidth())
@@ -333,12 +343,12 @@ private fun PlotView(
                 }
             } else {
                 val unit = series.map { it.vector.quantity }.distinct().singleOrNull()?.unit ?: ""
-                val traceList = series.map { s -> Trace(s.label, s.color, chartX(s.plot), s.vector.real) }
+                val traceList = drawn.map { s -> Trace(s.label, s.color, chartX(s.plot), s.vector.real) }
                 WaveformChart(traceList, xUnit, unit, logX, cursors, window, chartColors, Modifier.fillMaxSize(), xy = xVector != null)
             }
         }
         if (spectral) {
-            val measured = lines.orEmpty()
+            val measured = lines.orEmpty().filter { it.listed }
             if (spectrumCursors.a != null || spectrumCursors.b != null) {
                 CursorReadout(
                     measured.mapNotNull { line ->
@@ -350,7 +360,16 @@ private fun PlotView(
             }
             if (measured.isNotEmpty()) DistortionTable(measured, narrowed)
         } else if (series.isNotEmpty() && xVector == null && (cursors.a != null || cursors.b != null)) {
-            CursorReadout(series.map { ReadoutRow(it.label, it.color, it.vector, xs(it.plot), kind == PlotKind.AC) }, cursors, xUnit)
+            CursorReadout(
+                listed.map { s ->
+                    if (spread) {
+                        spreadRow(s.label, s.color, runsOf(s).map { it.vector to xs(it.plot) }, kind == PlotKind.AC)
+                    } else {
+                        ReadoutRow(s.label, s.color, s.vector, xs(s.plot), kind == PlotKind.AC)
+                    }
+                },
+                cursors, xUnit,
+            )
         }
         val measures = Measure.fromMask(measureMask)
         if (kind == PlotKind.TRAN && !spectral && series.isNotEmpty() && measures.isNotEmpty()) {
@@ -358,15 +377,24 @@ private fun PlotView(
                 val stats = remember(s.vector, s.plot, from, to) { WaveStats.of(xs(s.plot), s.vector.real, from, to) }
                 StatsRow(s.label, s.color, s.vector.quantity.unit, stats)
             }
-            StatsTable(rows, measures, betweenCursors = narrowed)
+            val shown = if (!spread) rows else listed.flatMap { s ->
+                val all = rows.filterIndexed { i, _ -> series[i].vector.name == s.vector.name }.mapNotNull { it.stats }
+                val unit = s.vector.quantity.unit
+                listOf(
+                    rows[series.indexOf(s)],
+                    StatsRow("lowest", Color.Transparent, unit) { m -> all.mapNotNull { it[m] }.minOrNull() },
+                    StatsRow("highest", Color.Transparent, unit) { m -> all.mapNotNull { it[m] }.maxOrNull() },
+                )
+            }
+            StatsTable(shown, measures, betweenCursors = narrowed)
         }
         if (kind == PlotKind.NOISE) NoiseTable(plots)
-        if (series.size > 1) {
+        if (listed.size > 1) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             ) {
-                series.take(24).forEach { s ->
+                listed.take(24).forEach { s ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(10.dp).background(s.color, CircleShape))
                         Spacer(Modifier.width(4.dp))
@@ -431,7 +459,7 @@ private fun XAxisMenu(
     }
 }
 
-private class StatsRow(val label: String, val color: Color, val unit: String, val stats: WaveStats?)
+private class StatsRow(val label: String, val color: Color, val unit: String, val stats: WaveStats? = null, val value: (Measure) -> Double? = { stats?.get(it) })
 
 /** The chosen measurements of each plotted trace, over the run or between cursors A and B. */
 @Composable
@@ -439,11 +467,11 @@ private fun StatsTable(rows: List<StatsRow>, measures: List<Measure>, betweenCur
     FigureTable(
         if (betweenCursors) "Measured between cursors A and B" else "Measured over the whole run (place cursors A and B to narrow it)",
         measures.map { it.short },
-        rows.map { row -> Triple(row.color, row.label, measures.map { m -> Si.formatFixed(row.stats?.get(m) ?: Double.NaN, m.unit(row.unit)) }) },
+        rows.map { row -> Triple(row.color, row.label, measures.map { m -> Si.formatFixed(row.value(m) ?: Double.NaN, m.unit(row.unit)) }) },
     )
 }
 
-private class SpectrumLine(val label: String, val color: Color, val vector: Vector, val spectrum: Spectrum?, val distortion: Distortion?) {
+private class SpectrumLine(val label: String, val color: Color, val listed: Boolean, val vector: Vector, val spectrum: Spectrum?, val distortion: Distortion?) {
     /** For the CSV file. */
     fun toPlot(): Plot? = spectrum?.let {
         Plot(label, "Spectrum", PlotKind.OTHER, Vector("frequency", Quantity.FREQUENCY, it.frequency), listOf(Vector("$label (dB)", Quantity.OTHER, it.db)))
@@ -550,6 +578,17 @@ private class ReadoutRow(val label: String, val color: Color, val valueAt: (Doub
     })
 }
 
+/** The value as drawn, and how far it spreads over all [runs], the first of which is the nominal one. */
+private fun spreadRow(label: String, color: Color, runs: List<Pair<Vector, DoubleArray>>, ac: Boolean): ReadoutRow {
+    val unit = if (ac) "dB" else runs.first().first.quantity.unit
+    val curves = runs.map { (vector, x) -> x to if (ac) DoubleArray(vector.size) { vector.magnitudeDb(it) } else vector.real }
+    fun text(value: Double) = if (ac) "%.2f dB".format(value) else Si.format(value, unit, 4)
+    return ReadoutRow(label, color) { at ->
+        val values = curves.mapNotNull { (x, y) -> interpolate(x, y, at) }
+        if (values.isEmpty()) null else "${text(values.first())} (${text(values.min())} to ${text(values.max())})"
+    }
+}
+
 @Composable
 private fun CursorReadout(rows: List<ReadoutRow>, cursors: Cursors, xUnit: String) {
     val a = cursors.a
@@ -585,7 +624,8 @@ private fun CursorReadout(rows: List<ReadoutRow>, cursors: Cursors, xUnit: Strin
 }
 
 @Composable
-private fun OperatingPointTable(plot: Plot) {
+private fun OperatingPointTable(plots: List<Plot>) {
+    val plot = plots.first()
     val sections = remember(plot) {
         val visible = plot.vectors.filterNot { it.isInternal }
         listOf(
@@ -608,6 +648,12 @@ private fun OperatingPointTable(plot: Plot) {
                 items(vectors, key = { it.name }) { vector ->
                     ListItem(
                         headlineContent = { Text(vector.label, fontFamily = FontFamily.Monospace) },
+                        supportingContent = if (plots.size < 2) null else {
+                            {
+                                val all = plots.mapNotNull { p -> p.vectors.firstOrNull { it.name == vector.name }?.real?.firstOrNull() }
+                                Text("${Si.format(all.min(), vector.quantity.unit, 5)} to ${Si.format(all.max(), vector.quantity.unit, 5)} in ${plots.size} runs")
+                            }
+                        },
                         trailingContent = {
                             Text(
                                 Si.format(vector.real.firstOrNull() ?: Double.NaN, vector.quantity.unit, 5),

@@ -8,11 +8,13 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import io.github.l0gic0l.pepperjack.data.ThemeMode
 import io.github.l0gic0l.pepperjack.data.UiPrefs
 import io.github.l0gic0l.pepperjack.model.AnalysisConfig
 import io.github.l0gic0l.pepperjack.model.AnalysisType
+import io.github.l0gic0l.pepperjack.model.Repeat
 import io.github.l0gic0l.pepperjack.model.SpiceDialect
 import io.github.l0gic0l.pepperjack.sim.Noise
 import io.github.l0gic0l.pepperjack.sim.NoiseTotals
@@ -44,13 +46,15 @@ class ResultsPaneTest {
 
     private var exported: List<Plot> = emptyList()
 
-    private fun show(plot: Plot, vararg traces: String) {
+    private fun show(plot: Plot, vararg traces: String) = show(listOf(plot), false, *traces)
+
+    private fun show(plots: List<Plot>, spread: Boolean, vararg traces: String) {
         compose.setContent {
             PepperjackTheme(UiPrefs(theme = ThemeMode.LIGHT, dynamicColor = false)) {
                 Surface {
                     ResultsPane(
-                        SimulationResult(listOf(plot), emptyList(), emptyList(), null), false, null,
-                        mapOf(plot.kind to traces.toSet()), { _, _ -> }, {}, { exported = it },
+                        SimulationResult(plots, emptyList(), emptyList(), null, spread = spread), false, null,
+                        mapOf(plots.first().kind to traces.toSet()), { _, _ -> }, {}, { exported = it },
                     )
                 }
             }
@@ -108,16 +112,58 @@ class ResultsPaneTest {
         var applied: AnalysisConfig? = null
         compose.setContent {
             PepperjackTheme(UiPrefs(theme = ThemeMode.LIGHT, dynamicColor = false)) {
-                AnalysisSheet(AnalysisConfig(), null, SpiceDialect.Default, true, listOf("VIN", "VCC"), { "n003" }, {}) { config, _ -> applied = config }
+                AnalysisSheet(AnalysisConfig(), null, SpiceDialect.Default, true, listOf("VIN", "VCC"), listOf("R1" to 4700.0, "C1" to 1e-6), { "n003" }, {}) { config, _ -> applied = config }
             }
         }
         compose.onNodeWithText("Noise").performClick()
         compose.waitForIdle()
         compose.onNodeWithText(".noise v(n003) VIN dec 100 1 1Meg 1").assertExists()
         picture("sheet-noise")
-        compose.onNodeWithText("Apply").performClick()
+        compose.onNodeWithText("Apply").performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(AnalysisType.NOISE, applied?.type)
         assertEquals("VIN", applied?.noiseSource)
+    }
+
+    @Test
+    fun tolerancesSpreadAroundTheNominalRun() {
+        val t = DoubleArray(1001) { it * 1e-5 }
+        fun run(tau: Double, label: String) = Plot(
+            "tran1", "RC step", PlotKind.TRAN, Vector("time", Quantity.TIME, t),
+            listOf(Vector("out", Quantity.VOLTAGE, DoubleArray(t.size) { 5 * (1 - kotlin.math.exp(-t[it] / tau)) })), stepLabel = label,
+        )
+        show(listOf(run(2e-3, "Nominal")) + (0..20).map { run(1.6e-3 + it * 0.04e-3, "Run ${it + 1}") }, true, "out")
+        compose.onNodeWithText("RC step · 21 runs").assertIsDisplayed()
+        compose.onNodeWithText("Measure").performClick()
+        compose.onNodeWithText("Mean (DC)").performClick()
+        compose.onNodeWithText("Done").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("lowest").assertIsDisplayed()
+        compose.onNodeWithText("highest").assertIsDisplayed()
+        picture("results-tolerance")
+    }
+
+    @Test
+    fun runsAreSetUpInTheSheet() {
+        var applied: AnalysisConfig? = null
+        compose.setContent {
+            PepperjackTheme(UiPrefs(theme = ThemeMode.LIGHT, dynamicColor = false)) {
+                AnalysisSheet(AnalysisConfig(), null, SpiceDialect.Default, true, listOf("V1"), listOf("R1" to 4700.0, "C1" to 1e-6), { "out" }, {}) { config, _ -> applied = config }
+            }
+        }
+        compose.onNodeWithText("Sweep a part").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Apply").performScrollTo()
+        compose.waitForIdle()
+        picture("sheet-sweep")
+        compose.onNodeWithText("Apply").performClick()
+        assertEquals(listOf("R1", "2.35k", "9.4k"), applied!!.run { listOf(sweepPart, sweepFrom, sweepTo) })
+        compose.onNodeWithText("Tolerances").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Apply").performScrollTo()
+        compose.waitForIdle()
+        picture("sheet-tolerances")
+        compose.onNodeWithText("Apply").performClick()
+        assertEquals(Repeat.TOLERANCE, applied?.repeat)
     }
 }

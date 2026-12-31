@@ -30,6 +30,19 @@ object Preprocessor {
         return PreparedDeck(runs, warnings)
     }
 
+    /** Several netlists as one deck; a .step in them multiplies the runs. */
+    fun prepare(netlists: List<Pair<String?, String>>, dialect: SpiceDialect): PreparedDeck {
+        val warnings = mutableListOf<String>()
+        val runs = netlists.flatMap { (label, netlist) ->
+            val deck = prepare(netlist, dialect)
+            warnings += deck.warnings
+            deck.runs.map { it.copy(label = listOfNotNull(label, it.label).joinToString(", ").ifEmpty { null }) }
+        }
+        val most = Variations.MAX_RUNS + 1
+        if (runs.size > most) warnings += "That makes ${runs.size} runs; only the first $most are done."
+        return PreparedDeck(runs.take(most), warnings.distinct())
+    }
+
     /** `quit` inside a .control block would tear down ngspice and its results; the app ends runs itself. */
     private fun stripQuit(netlist: String): String {
         var inControl = false

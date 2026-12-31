@@ -99,6 +99,8 @@ data class SimulationResult(
     val error: String?,
     val probes: List<ProbeVector> = emptyList(),
     val elapsedMs: Long = 0,
+    /** The first run has the values as drawn, and the others show how far the results spread within the tolerances. */
+    val spread: Boolean = false,
 ) {
     val succeeded: Boolean get() = error == null && plots.isNotEmpty()
 }
