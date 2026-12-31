@@ -1,5 +1,7 @@
 package io.github.l0gic0l.pepperjack.ui
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Rect
@@ -274,5 +276,30 @@ class AppTest {
         val rows = compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().maxOf { it.boundsInWindow.top }
         assertTrue("$rows", rows >= hinge.bottom)
         picture("tabletop-look")
+    }
+
+    /** Shares through a menu item of an open circuit, and gives back the file that went out. */
+    private fun share(item: String): Pair<Intent, ByteArray> {
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.waitForIdle()
+        tap(item)
+        val activity = shadowOf(compose.activity)
+        var chooser: Intent? = null
+        await { chooser = chooser ?: activity.nextStartedActivity; chooser != null }
+        val send = chooser!!.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!
+        val uri = send.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)!!
+        return send to compose.activity.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+    }
+
+    @Test
+    fun aCircuitIsSharedAsAPictureAndForLtspice() {
+        open()
+        tap(titles[0])
+        await { compose.onAllNodesWithContentDescription("Run simulation").fetchSemanticsNodes().isNotEmpty() }
+        val (picture, png) = share("Share as a picture")
+        assertEquals("image/png", picture.type)
+        assertEquals("PNG", String(png, 1, 3))
+        val (_, asc) = share("Share for LTspice")
+        assertTrue(String(asc).startsWith("Version 4") && "SYMBOL res" in String(asc))
     }
 }

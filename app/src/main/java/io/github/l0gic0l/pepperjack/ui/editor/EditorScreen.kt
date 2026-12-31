@@ -1,5 +1,7 @@
 package io.github.l0gic0l.pepperjack.ui.editor
 
+import android.graphics.Bitmap
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,10 +41,12 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DataObject
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.LabelOff
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.DropdownMenu
@@ -81,11 +85,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -110,9 +116,13 @@ import io.github.l0gic0l.pepperjack.model.isLcd
 import io.github.l0gic0l.pepperjack.model.isMeter
 import io.github.l0gic0l.pepperjack.sim.Plot
 import io.github.l0gic0l.pepperjack.sim.PlotKind
+import io.github.l0gic0l.pepperjack.spice.LtspiceWriter
 import io.github.l0gic0l.pepperjack.spice.NetlistResult
 import io.github.l0gic0l.pepperjack.spice.Netlister
 import io.github.l0gic0l.pepperjack.spice.Variations
+import io.github.l0gic0l.pepperjack.ui.common.fileName
+import io.github.l0gic0l.pepperjack.ui.common.shareIntent
+import io.github.l0gic0l.pepperjack.ui.common.sharedFile
 import io.github.l0gic0l.pepperjack.ui.common.writeText
 import io.github.l0gic0l.pepperjack.ui.expressive.TabPages
 import io.github.l0gic0l.pepperjack.ui.live.LiveAnimator
@@ -133,10 +143,14 @@ import io.github.l0gic0l.pepperjack.ui.results.plotsToCsv
 import io.github.l0gic0l.pepperjack.ui.results.traceColor
 import io.github.l0gic0l.pepperjack.ui.schematic.SchematicCanvas
 import io.github.l0gic0l.pepperjack.ui.schematic.SchematicViewport
+import io.github.l0gic0l.pepperjack.ui.schematic.schematicPicture
 import io.github.l0gic0l.pepperjack.ui.theme.LocalCircuitColors
 import io.github.l0gic0l.pepperjack.ui.theme.corner
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.OutputStream
 
 private enum class EditorSheet { PARTS, ANALYSIS, DIRECTIVES, RENAME }
 private enum class Pane(val label: String) { SCHEMATIC("Schematic"), NETLIST("Netlist"), RESULTS("Results"), LIVE("Live") }
@@ -235,6 +249,25 @@ fun EditorScreen(
         }
     }
 
+    val fonts = LocalFontFamilyResolver.current
+    fun share(extension: String, type: String, write: (OutputStream) -> Unit) = scope.launch {
+        runCatching {
+            val uri = sharedFile(context, fileName(circuit.name, extension), write)
+            context.startActivity(shareIntent(uri, type, circuit.name))
+        }.onFailure { snackbar.showSnackbar(it.message ?: "Could not share the circuit") }
+    }
+    fun sharePicture() = share("png", "image/png") { out ->
+        schematicPicture(circuit.schematic, fonts).asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, out)
+    }
+    fun shareAsc() = scope.launch {
+        runCatching { withContext(Dispatchers.Default) { LtspiceWriter.write(circuit, libraryIndex) } }
+            .onSuccess { written ->
+                if (written.warnings.isNotEmpty()) Toast.makeText(context, written.warnings.joinToString(" "), Toast.LENGTH_LONG).show()
+                share("asc", "application/octet-stream") { it.write(written.bytes) }
+            }
+            .onFailure { snackbar.showSnackbar(it.message ?: "Could not share the circuit") }
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
@@ -297,6 +330,18 @@ fun EditorScreen(
                                     text = { Text("Fit to screen") },
                                     leadingIcon = { Icon(Icons.Outlined.CenterFocusStrong, null) },
                                     onClick = { menu = false; viewport.requestFit() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Share as a picture") },
+                                    leadingIcon = { Icon(Icons.Outlined.Image, null) },
+                                    enabled = circuit.schematic.parts.isNotEmpty(),
+                                    onClick = { menu = false; sharePicture() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Share for LTspice") },
+                                    leadingIcon = { Icon(Icons.Outlined.Share, null) },
+                                    enabled = circuit.schematic.parts.isNotEmpty(),
+                                    onClick = { menu = false; shareAsc() },
                                 )
                             }
                             DropdownMenuItem(

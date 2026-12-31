@@ -455,7 +455,7 @@ private fun DrawScope.drawGrid(transform: GridTransform, color: Color) {
     drawPoints(points, PointMode.Points, color, strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
 }
 
-private fun DrawScope.drawProbes(schematic: Schematic, transform: GridTransform, probeColors: Map<Probe, Color>) {
+internal fun DrawScope.drawProbes(schematic: Schematic, transform: GridTransform, probeColors: Map<Probe, Color>) {
     schematic.probes.forEach { probe ->
         val color = probeColors[probe] ?: return@forEach
         when (probe.type) {
