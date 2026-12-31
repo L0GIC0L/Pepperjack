@@ -1,0 +1,1 @@
+Compare runs: tap the pin above a plot to keep the run, change the circuit and run it again. The kept run stays on the plot as a dashed line, and the cursors, the measurements and the spectrum give both. The operating point says what each value was and by how much it changed.

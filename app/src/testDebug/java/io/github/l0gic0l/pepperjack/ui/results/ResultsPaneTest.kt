@@ -2,6 +2,9 @@ package io.github.l0gic0l.pepperjack.ui.results
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -48,12 +51,16 @@ class ResultsPaneTest {
 
     private fun show(plot: Plot, vararg traces: String) = show(listOf(plot), false, *traces)
 
+    private var result by mutableStateOf<SimulationResult?>(null)
+    private var kept by mutableStateOf<SimulationResult?>(null)
+
     private fun show(plots: List<Plot>, spread: Boolean, vararg traces: String) {
+        result = SimulationResult(plots, emptyList(), emptyList(), null, spread = spread)
         compose.setContent {
             PepperjackTheme(UiPrefs(theme = ThemeMode.LIGHT, dynamicColor = false)) {
                 Surface {
                     ResultsPane(
-                        SimulationResult(plots, emptyList(), emptyList(), null, spread = spread), false, null,
+                        result, kept, { kept = if (it) result else null }, false, null,
                         mapOf(plots.first().kind to traces.toSet()), { _, _ -> }, {}, { exported = it },
                     )
                 }
@@ -141,6 +148,51 @@ class ResultsPaneTest {
         compose.onNodeWithText("lowest").assertIsDisplayed()
         compose.onNodeWithText("highest").assertIsDisplayed()
         picture("results-tolerance")
+    }
+
+    private fun step(tau: Double) = DoubleArray(1001) { it * 1e-5 }.let { t ->
+        Plot(
+            "tran1", "RC step", PlotKind.TRAN, Vector("time", Quantity.TIME, t),
+            listOf(Vector("out", Quantity.VOLTAGE, DoubleArray(t.size) { 5 * (1 - kotlin.math.exp(-t[it] / tau)) })),
+        )
+    }
+
+    @Test
+    fun aKeptRunStaysUnderTheNext() {
+        show(step(2e-3), "out")
+        compose.onNodeWithContentDescription("Keep this run to compare").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("V(out), kept").assertDoesNotExist()
+        result = SimulationResult(listOf(step(1e-3)), emptyList(), emptyList(), null)
+        compose.waitForIdle()
+        compose.onNodeWithText("V(out), kept").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Plot of V(out), kept, V(out)").performClick()
+        compose.waitForIdle()
+        picture("results-kept")
+        compose.onNodeWithContentDescription("Export CSV").performClick()
+        assertEquals("only the run itself is exported", listOf(result!!.plots.first()), exported)
+        compose.onNodeWithContentDescription("X axis").performClick()
+        compose.onNodeWithText("Frequency (spectrum)").performClick()
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("THD").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("A run is kept").performClick()
+        compose.onNodeWithText("Keep this run instead").performClick()
+        compose.waitForIdle()
+        assertTrue(kept === result)
+        compose.onNodeWithContentDescription("A run is kept").performClick()
+        compose.onNodeWithText("Keep this run instead").assertDoesNotExist()
+        compose.onNodeWithText("Let go of the kept run").performClick()
+        compose.waitForIdle()
+        assertEquals(null, kept)
+    }
+
+    @Test
+    fun theOperatingPointSaysWhatChanged() {
+        fun op(out: Double) = Plot("op1", "Bias", PlotKind.OP, null, listOf(Vector("out", Quantity.VOLTAGE, doubleArrayOf(out)), Vector("vcc", Quantity.VOLTAGE, doubleArrayOf(12.0))))
+        kept = SimulationResult(listOf(op(3.0)), emptyList(), emptyList(), null)
+        show(op(2.5))
+        compose.onNodeWithText("Was 3 V, −500 mV").assertIsDisplayed()
+        compose.onNodeWithText("Same as in the kept run").assertIsDisplayed()
+        picture("results-kept-op")
     }
 
     @Test

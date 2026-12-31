@@ -420,6 +420,8 @@ fun EditorScreen(
         val results: @Composable () -> Unit = {
             ResultsPane(
                 result = state.result,
+                kept = state.kept,
+                onKeep = viewModel::keepResult,
                 running = state.running,
                 progress = progress,
                 traces = state.traces,
