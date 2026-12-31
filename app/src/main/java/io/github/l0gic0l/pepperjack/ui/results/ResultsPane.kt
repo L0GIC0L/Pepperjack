@@ -32,10 +32,12 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -48,6 +50,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -111,6 +114,9 @@ fun orderedSelection(plots: List<Plot>, selected: Set<String>): List<Vector> =
 @Composable
 fun ResultsPane(
     result: SimulationResult?,
+    /** The run that is kept for comparison; it can be [result] itself. */
+    kept: SimulationResult?,
+    onKeep: (Boolean) -> Unit,
     running: Boolean,
     progress: String?,
     traces: Map<PlotKind, Set<String>>,
@@ -156,9 +162,12 @@ fun ResultsPane(
                 LogView(result)
             } else {
                 val plots = groups.getValue(kind)
+                // Of a kept run with steps or tolerances the first, which is the circuit as drawn.
+                val before = kept?.takeIf { it !== result }?.plots?.firstOrNull { it.kind == kind }
+                val keep: @Composable () -> Unit = { KeepButton(kept != null, kept === result, onKeep) }
                 when (kind) {
-                    PlotKind.OP -> OperatingPointTable(plots)
-                    else -> PlotView(kind, plots, result.spread, traces[kind].orEmpty(), { onToggleTrace(kind, it) }, onExport)
+                    PlotKind.OP -> OperatingPointTable(plots, before, keep)
+                    else -> PlotView(kind, plots, before, result.spread, traces[kind].orEmpty(), { onToggleTrace(kind, it) }, keep, onExport)
                 }
             }
         }
@@ -230,10 +239,13 @@ private fun WarningsCard(warnings: List<String>) {
 private fun PlotView(
     kind: PlotKind,
     plots: List<Plot>,
+    /** The same analysis of the kept run, drawn dashed. */
+    before: Plot?,
     /** The first plot is the circuit as drawn, and the others are runs within its tolerances, drawn faintly behind it. */
     spread: Boolean,
     selected: Set<String>,
     onToggle: (String) -> Unit,
+    keep: @Composable () -> Unit,
     onExport: (List<Plot>) -> Unit,
 ) {
     val palette = LocalCircuitColors.current.traces
@@ -247,7 +259,7 @@ private fun PlotView(
     val scale = first.scale
     val chosen = orderedSelection(plots, selected)
 
-    data class Series(val vector: Vector, val plot: Plot, val color: Color, val label: String)
+    data class Series(val vector: Vector, val plot: Plot, val color: Color, val label: String, val kept: Boolean = false)
     val series = plots.flatMapIndexed { stepIndex, plot ->
         chosen.mapIndexedNotNull { i, chosenVector ->
             val vector = plot.vectors.firstOrNull { it.name == chosenVector.name } ?: return@mapIndexedNotNull null
@@ -259,13 +271,19 @@ private fun PlotView(
             }
         }
     }
-    // The nominal run on top of the others, and alone in the tables.
-    val drawn = if (spread) series.sortedBy { it.plot === first } else series
-    val listed = if (spread) series.filter { it.plot === first } else series
-    fun runsOf(s: Series) = series.filter { it.vector.name == s.vector.name }
-    val xs = { plot: Plot -> plot.scale?.real ?: DoubleArray(plot.vectors.firstOrNull()?.size ?: 0) { it.toDouble() } }
     // An XY plot: another trace as the x axis in place of time or the sweep, e.g. V(out) against I(load).
     var xName by rememberSaveable(kind) { mutableStateOf<String?>(null) }
+    val earlier = before?.takeIf { plot -> xName == null || plot.vectors.any { it.name == xName } }?.let { plot ->
+        chosen.mapIndexedNotNull { i, chosenVector ->
+            plot.vectors.firstOrNull { it.name == chosenVector.name }
+                ?.let { Series(it, plot, traceColor(palette, i, chosen.size, 0).copy(alpha = 0.75f), "${it.label}, kept", kept = true) }
+        }
+    }.orEmpty()
+    // The nominal run on top of the others, and alone in the tables.
+    val drawn = earlier + if (spread) series.sortedBy { it.plot === first } else series
+    val listed = (if (spread) series.filter { it.plot === first } else series) + earlier
+    fun runsOf(s: Series) = series.filter { it.vector.name == s.vector.name }
+    val xs = { plot: Plot -> plot.scale?.real ?: DoubleArray(plot.vectors.firstOrNull()?.size ?: 0) { it.toDouble() } }
     val xVector = xName?.takeIf { kind != PlotKind.AC }?.let { name -> first.vectors.firstOrNull { it.name == name } }
     val chartX = { plot: Plot -> xVector?.let { v -> plot.vectors.firstOrNull { it.name == v.name }?.real } ?: xs(plot) }
     val xUnit = xVector?.quantity?.unit ?: scale?.quantity?.unit ?: ""
@@ -276,7 +294,7 @@ private fun PlotView(
     val spectrumWindow = remember(plots) { ChartWindow() }
     val (from, to) = cursors.span()
     val narrowed = from.isFinite()
-    val lines by produceState<List<SpectrumLine>?>(null, spectral, plots, chosen.map { it.name }, from, to, palette) {
+    val lines by produceState<List<SpectrumLine>?>(null, spectral, plots, before, chosen.map { it.name }, from, to, palette) {
         if (!spectral) {
             value = null
             return@produceState
@@ -285,7 +303,7 @@ private fun PlotView(
             drawn.map { s ->
                 ensureActive()
                 val time = xs(s.plot)
-                SpectrumLine(s.label, s.color, !spread || s.plot === first, s.vector, Spectrum.of(time, s.vector.real, from, to), Distortion.of(time, s.vector.real, from, to))
+                SpectrumLine(s.label, s.color, !spread || s.kept || s.plot === first, s.kept, s.vector, Spectrum.of(time, s.vector.real, from, to), Distortion.of(time, s.vector.real, from, to))
             }
         }
     }
@@ -309,9 +327,10 @@ private fun PlotView(
                 }
             }
             if (kind == PlotKind.TRAN && !spectral && series.isNotEmpty()) MeasureMenu(measureMask) { measureMask = it }
+            keep()
             val shown = if (spectral) spectrumCursors else cursors
             if (shown.a != null || shown.b != null) TextButton(onClick = { shown.clear() }) { Text("Clear cursors") }
-            IconButton(onClick = { onExport(if (spectral) lines.orEmpty().mapNotNull { it.toPlot() } else plots) }) { Icon(Icons.Outlined.IosShare, contentDescription = "Export CSV") }
+            IconButton(onClick = { onExport(if (spectral) lines.orEmpty().filterNot { it.kept }.mapNotNull { it.toPlot() } else plots) }) { Icon(Icons.Outlined.IosShare, contentDescription = "Export CSV") }
         }
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 4.dp)) {
             if (series.isEmpty()) {
@@ -321,29 +340,29 @@ private fun PlotView(
                     modifier = Modifier.align(Alignment.Center),
                 )
             } else if (spectral) {
-                val spectra = lines.orEmpty().mapNotNull { line -> line.spectrum?.let { Trace(line.label, line.color, it.frequency, it.db) } }
+                val spectra = lines.orEmpty().mapNotNull { line -> line.spectrum?.let { Trace(line.label, line.color, it.frequency, it.db, line.kept) } }
                 if (lines != null && spectra.isEmpty()) {
                     Text("There are too few points here for a spectrum.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.Center))
                 } else if (spectra.isNotEmpty()) {
                     WaveformChart(spectra, "Hz", "dB", true, spectrumCursors, spectrumWindow, chartColors, Modifier.fillMaxSize())
                 }
             } else if (kind == PlotKind.NOISE) {
-                val densities = drawn.map { s -> Trace(s.label, s.color, xs(s.plot), DoubleArray(s.vector.size) { log10(s.vector.real[it]) }) }
+                val densities = drawn.map { s -> Trace(s.label, s.color, xs(s.plot), DoubleArray(s.vector.size) { log10(s.vector.real[it]) }, s.kept) }
                 WaveformChart(densities, xUnit, "", logX, cursors, window, chartColors, Modifier.fillMaxSize(), logY = true)
             } else if (kind == PlotKind.AC) {
                 Column {
                     val magnitude = drawn.map { s ->
-                        Trace(s.label, s.color, xs(s.plot), DoubleArray(s.vector.size) { s.vector.magnitudeDb(it) })
+                        Trace(s.label, s.color, xs(s.plot), DoubleArray(s.vector.size) { s.vector.magnitudeDb(it) }, s.kept)
                     }
                     val phase = drawn.map { s ->
-                        Trace(s.label, s.color, xs(s.plot), DoubleArray(s.vector.size) { s.vector.phaseDegrees(it) })
+                        Trace(s.label, s.color, xs(s.plot), DoubleArray(s.vector.size) { s.vector.phaseDegrees(it) }, s.kept)
                     }
                     WaveformChart(magnitude, xUnit, "dB", logX, cursors, window, chartColors, Modifier.weight(1f).fillMaxWidth())
                     WaveformChart(phase, xUnit, "°", logX, cursors, phaseWindow, chartColors, Modifier.weight(0.7f).fillMaxWidth(), sharedX = window)
                 }
             } else {
                 val unit = series.map { it.vector.quantity }.distinct().singleOrNull()?.unit ?: ""
-                val traceList = drawn.map { s -> Trace(s.label, s.color, chartX(s.plot), s.vector.real) }
+                val traceList = drawn.map { s -> Trace(s.label, s.color, chartX(s.plot), s.vector.real, s.kept) }
                 WaveformChart(traceList, xUnit, unit, logX, cursors, window, chartColors, Modifier.fillMaxSize(), xy = xVector != null)
             }
         }
@@ -362,7 +381,7 @@ private fun PlotView(
         } else if (series.isNotEmpty() && xVector == null && (cursors.a != null || cursors.b != null)) {
             CursorReadout(
                 listed.map { s ->
-                    if (spread) {
+                    if (spread && !s.kept) {
                         spreadRow(s.label, s.color, runsOf(s).map { it.vector to xs(it.plot) }, kind == PlotKind.AC)
                     } else {
                         ReadoutRow(s.label, s.color, s.vector, xs(s.plot), kind == PlotKind.AC)
@@ -377,7 +396,10 @@ private fun PlotView(
                 val stats = remember(s.vector, s.plot, from, to) { WaveStats.of(xs(s.plot), s.vector.real, from, to) }
                 StatsRow(s.label, s.color, s.vector.quantity.unit, stats)
             }
-            val shown = if (!spread) rows else listed.flatMap { s ->
+            val keptRows = earlier.map { s ->
+                StatsRow(s.label, s.color, s.vector.quantity.unit, remember(s.vector, s.plot, from, to) { WaveStats.of(xs(s.plot), s.vector.real, from, to) })
+            }
+            val shown = if (!spread) rows else listed.filterNot { it.kept }.flatMap { s ->
                 val all = rows.filterIndexed { i, _ -> series[i].vector.name == s.vector.name }.mapNotNull { it.stats }
                 val unit = s.vector.quantity.unit
                 listOf(
@@ -386,9 +408,9 @@ private fun PlotView(
                     StatsRow("highest", Color.Transparent, unit) { m -> all.mapNotNull { it[m] }.maxOrNull() },
                 )
             }
-            StatsTable(shown, measures, betweenCursors = narrowed)
+            StatsTable(shown + keptRows, measures, betweenCursors = narrowed)
         }
-        if (kind == PlotKind.NOISE) NoiseTable(plots)
+        if (kind == PlotKind.NOISE) NoiseTable(plots, before)
         if (listed.size > 1) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -471,7 +493,7 @@ private fun StatsTable(rows: List<StatsRow>, measures: List<Measure>, betweenCur
     )
 }
 
-private class SpectrumLine(val label: String, val color: Color, val listed: Boolean, val vector: Vector, val spectrum: Spectrum?, val distortion: Distortion?) {
+private class SpectrumLine(val label: String, val color: Color, val listed: Boolean, val kept: Boolean, val vector: Vector, val spectrum: Spectrum?, val distortion: Distortion?) {
     /** For the CSV file. */
     fun toPlot(): Plot? = spectrum?.let {
         Plot(label, "Spectrum", PlotKind.OTHER, Vector("frequency", Quantity.FREQUENCY, it.frequency), listOf(Vector("$label (dB)", Quantity.OTHER, it.db)))
@@ -544,13 +566,14 @@ private fun DistortionTable(lines: List<SpectrumLine>, betweenCursors: Boolean) 
 
 /** Total noise over the swept range, and the parts that make the most of it. */
 @Composable
-private fun NoiseTable(plots: List<Plot>) {
+private fun NoiseTable(plots: List<Plot>, before: Plot?) {
     val totals = plots.mapNotNull { plot -> plot.noise?.let { plot.stepLabel to it } }
     if (totals.isEmpty()) return
     val single = totals.singleOrNull()?.second
     if (single != null) {
         FigureTable(
-            "Total: ${Si.format(single.output, "V")} rms at the output, ${Si.format(single.input, single.inputUnit)} rms referred to the input",
+            "Total: ${Si.format(single.output, "V")} rms at the output, ${Si.format(single.input, single.inputUnit)} rms referred to the input" +
+                (before?.noise?.let { "\nKept run: ${Si.format(it.output, "V")} and ${Si.format(it.input, it.inputUnit)}" } ?: ""),
             listOf("At output", "Share"),
             // Noise adds up in power.
             single.parts.map { (part, rms) -> Triple(null, part, listOf(Si.formatFixed(rms, "V"), percent(rms * rms / (single.output * single.output)))) },
@@ -624,7 +647,7 @@ private fun CursorReadout(rows: List<ReadoutRow>, cursors: Cursors, xUnit: Strin
 }
 
 @Composable
-private fun OperatingPointTable(plots: List<Plot>) {
+private fun OperatingPointTable(plots: List<Plot>, before: Plot?, keep: @Composable () -> Unit) {
     val plot = plots.first()
     val sections = remember(plot) {
         val visible = plot.vectors.filterNot { it.isInternal }
@@ -636,8 +659,9 @@ private fun OperatingPointTable(plots: List<Plot>) {
     }
     SelectionContainer {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
-            sections.forEach { (title, vectors) ->
+            sections.forEachIndexed { i, (title, vectors) ->
                 item {
+                    if (i == 0) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { keep() }
                     Text(
                         title,
                         style = MaterialTheme.typography.titleSmall,
@@ -648,12 +672,7 @@ private fun OperatingPointTable(plots: List<Plot>) {
                 items(vectors, key = { it.name }) { vector ->
                     ListItem(
                         headlineContent = { Text(vector.label, fontFamily = FontFamily.Monospace) },
-                        supportingContent = if (plots.size < 2) null else {
-                            {
-                                val all = plots.mapNotNull { p -> p.vectors.firstOrNull { it.name == vector.name }?.real?.firstOrNull() }
-                                Text("${Si.format(all.min(), vector.quantity.unit, 5)} to ${Si.format(all.max(), vector.quantity.unit, 5)} in ${plots.size} runs")
-                            }
-                        },
+                        supportingContent = notes(vector, plots, before).takeIf { it.isNotEmpty() }?.let { { Text(it.joinToString("\n")) } },
                         trailingContent = {
                             Text(
                                 Si.format(vector.real.firstOrNull() ?: Double.NaN, vector.quantity.unit, 5),
@@ -664,6 +683,35 @@ private fun OperatingPointTable(plots: List<Plot>) {
                     )
                 }
             }
+        }
+    }
+}
+
+/** What stands under a value of the operating point: how far it spreads, and what it was in the kept run. */
+private fun notes(vector: Vector, plots: List<Plot>, before: Plot?): List<String> {
+    fun text(value: Double) = Si.format(value, vector.quantity.unit, 5)
+    fun of(plot: Plot) = plot.vectors.firstOrNull { it.name == vector.name }?.real?.firstOrNull()
+    val all = plots.mapNotNull(::of)
+    return listOfNotNull(
+        if (plots.size < 2) null else "${text(all.min())} to ${text(all.max())} in ${plots.size} runs",
+        before?.let(::of)?.let { was ->
+            val now = of(plots.first())
+            if (now == null || text(now) == text(was)) "Same as in the kept run" else "Was ${text(was)}, ${if (now > was) "+" else "−"}${text(kotlin.math.abs(now - was))}"
+        },
+    )
+}
+
+/** Keeps the run on show, to lay the next ones over it. */
+@Composable
+private fun KeepButton(any: Boolean, thisOne: Boolean, onKeep: (Boolean) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconToggleButton(checked = any, onCheckedChange = { if (any) open = true else onKeep(true) }) {
+            Icon(if (any) Icons.Filled.PushPin else Icons.Outlined.PushPin, contentDescription = if (any) "A run is kept" else "Keep this run to compare")
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (!thisOne) DropdownMenuItem(text = { Text("Keep this run instead") }, onClick = { onKeep(true); open = false })
+            DropdownMenuItem(text = { Text("Let go of the kept run") }, onClick = { onKeep(false); open = false })
         }
     }
 }

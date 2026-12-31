@@ -34,7 +34,7 @@ import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.pow
 
-class Trace(val label: String, val color: Color, val x: DoubleArray, val y: DoubleArray)
+class Trace(val label: String, val color: Color, val x: DoubleArray, val y: DoubleArray, val dashed: Boolean = false)
 
 /** Cursor positions in data x units, shared by charts that plot the same x axis. */
 @Stable
@@ -186,9 +186,10 @@ fun WaveformChart(
 
         clipRect(layout.left, layout.top, layout.right, layout.bottom) {
             val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val dashes = Stroke(width = 2.dp.toPx(), join = StrokeJoin.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())))
             traces.forEach { trace ->
                 val path = if (xy) sequentialPath(trace, bounds, layout) else decimatedPath(trace, bounds, layout, logX)
-                drawPath(path, trace.color, style = stroke)
+                drawPath(path, trace.color, style = if (trace.dashed) dashes else stroke)
             }
             listOfNotNull(cursors.a?.let { "A" to it }, cursors.b?.let { "B" to it }).forEach { (name, x) ->
                 val px = layout.left + bounds.fractionX(x, logX) * layout.width

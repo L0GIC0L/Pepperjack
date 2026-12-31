@@ -72,6 +72,8 @@ data class EditorState(
     /** Bumped when a new trace should be looked at in the results. */
     val resultsRequests: Int = 0,
     val result: SimulationResult? = null,
+    /** An earlier result, or this one, for the next ones to be compared with. */
+    val kept: SimulationResult? = null,
     /** Visible traces per analysis, by ngspice vector name. */
     val traces: Map<PlotKind, Set<String>> = emptyMap(),
     val canUndo: Boolean = false,
@@ -619,6 +621,9 @@ class EditorViewModel(private val container: AppContainer, private val circuitId
             }
         }
     }
+
+    /** Keeps the results on show, in place of those kept before; false lets go of them. */
+    fun keepResult(keep: Boolean) = _state.update { it.copy(kept = if (keep) it.result else null) }
 
     fun toggleTrace(kind: PlotKind, vector: String) = _state.update {
         val current = it.traces[kind].orEmpty()
