@@ -238,6 +238,8 @@ Pepperjack also fills two LTspice gaps that ngspice has:
   on top and bottom, inputs left, outputs right). You can then choose a block
   or amplifier body and move each pin to any side and position. Your symbols
   appear in the part picker.
+- Share a circuit as a picture, or as an LTspice schematic (`.asc`). Parts LTspice has no symbol for
+  become SPICE lines on the sheet. Models made of ngspice's own devices (logic gates, the 555) do not run there.
 - Export any netlist, and any plot as CSV.
 
 **Results**

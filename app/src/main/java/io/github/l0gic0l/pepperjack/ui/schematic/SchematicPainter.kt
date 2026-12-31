@@ -14,6 +14,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import io.github.l0gic0l.pepperjack.model.GlyphAlign
 import io.github.l0gic0l.pepperjack.model.GridPoint
@@ -136,7 +137,10 @@ fun DrawScope.drawPart(
     }
 }
 
-/** Reference and value text placed beside the symbol, LTspice style. */
+/**
+ * Reference and value text placed beside the symbol, LTspice style. A value wider than [valueWidth] grid steps goes on
+ * over more lines.
+ */
 fun DrawScope.drawPartLabels(
     part: Part,
     transform: GridTransform,
@@ -146,6 +150,7 @@ fun DrawScope.drawPartLabels(
     labelText: Color,
     dx: Float = 0f,
     dy: Float = 0f,
+    valueWidth: Float? = null,
 ) {
     if (transform.scale < 7.dp.toPx()) return
     val size = (transform.scale * 0.7f).coerceIn(9.dp.toPx(), 15.dp.toPx())
@@ -175,8 +180,9 @@ fun DrawScope.drawPartLabels(
         }
         else -> Unit
     }
+    val widest = valueWidth?.let { Constraints(maxWidth = (it * transform.scale).toInt()) } ?: Constraints()
     val ref = textMeasurer.measure(part.ref, style.copy(fontWeight = FontWeight.Medium))
-    val value = displayValue(part)?.let { textMeasurer.measure(shortValue(it), style) }
+    val value = displayValue(part)?.let { textMeasurer.measure(shortValue(it), style, constraints = widest) }
     // An LCD is wide, but its leads leave from the top and bottom: its name goes beside it.
     val vertical = (bottom - top) >= (right - left) || part.kind.isLcd
     if (vertical) {

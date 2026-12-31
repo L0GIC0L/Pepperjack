@@ -1,0 +1,3 @@
+Share a circuit from the menu of its editor: as a picture, with every name and value on white, or as an LTspice schematic (.asc). A part LTspice has no symbol for becomes a SPICE line on its sheet, and the app says which models only run in Pepperjack.
+
+Opening LTspice schematics is safer too. A voltage-controlled switch no longer shorts its control pins, and wires added by the app stay clear of the parts beside them.

@@ -6,11 +6,11 @@ import io.github.l0gic0l.pepperjack.model.PartKind
 import io.github.l0gic0l.pepperjack.model.PartLibrary
 import io.github.l0gic0l.pepperjack.model.Schematic
 import io.github.l0gic0l.pepperjack.model.Wire
+import io.github.l0gic0l.pepperjack.model.pinPositions
 import io.github.l0gic0l.pepperjack.model.transformPoint
 import java.nio.ByteBuffer
 import java.nio.charset.Charset
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -27,12 +27,12 @@ import kotlin.math.roundToInt
 object LtspiceSchematic {
     data class Imported(val schematic: Schematic, val warnings: List<String>)
 
-    private class Symbol(val kind: PartKind, vararg pins: Pair<Int, Int>) {
+    internal class Symbol(val kind: PartKind, vararg pins: Pair<Int, Int>) {
         val pins = pins.toList()
     }
 
     // Pin offsets at R0 in SPICE node order, which is also Pepperjack's pin order.
-    private val symbols = buildMap {
+    internal val symbols = buildMap {
         val twoTerminal = listOf("res" to PartKind.RESISTOR, "ind" to PartKind.INDUCTOR, "ind2" to PartKind.INDUCTOR)
         twoTerminal.forEach { (name, kind) -> put(name, Symbol(kind, 16 to 16, 16 to 96)) }
         put("res2", Symbol(PartKind.RESISTOR, 16 to 0, 16 to 64))
@@ -89,8 +89,19 @@ object LtspiceSchematic {
         return text.removePrefix("\ufeff").replace("\r\n", "\n")
     }
 
+    /** Directives about LTspice itself: .backanno, and the library of its ideal op-amp, which Pepperjack has built in. */
+    private val ltspiceOnly = listOf(Regex("""(?i)^\s*\.backanno\b"""), Regex("""(?i)^\s*\.(lib|inc|include)\s+\"?opamp\.sub\b"""))
+
     private class PendingSymbol(val name: String, val x: Int, val y: Int, val orientation: String) {
         val attrs = LinkedHashMap<String, String>()
+
+        /** Library paths are written with doubled backslashes: Opamps\\AD822 in the file. */
+        val path = name.split('\\', '/').filter { it.isNotEmpty() }.ifEmpty { listOf(name) }
+    }
+
+    private fun definition(symbol: PendingSymbol): Symbol? {
+        val folder = symbol.path.dropLast(1).joinToString("/")
+        return symbols[symbol.path.last().lowercase(Locale.ROOT)] ?: if (folder.equals("opamps", ignoreCase = true)) vendorOpAmp else null
     }
 
     fun parse(text: String): Imported {
@@ -121,7 +132,7 @@ object LtspiceSchematic {
                     val content = line.split(Regex("""\s+"""), 6).getOrNull(5) ?: ""
                     val body = content.drop(1).replace("\\n", "\n")
                     when {
-                        content.startsWith("!") -> directives += body.lines().filterNot { it.trim().startsWith(".backanno", ignoreCase = true) }
+                        content.startsWith("!") -> directives += body.lines().filterNot { line -> ltspiceOnly.any { it.containsMatchIn(line) } }
                         content.startsWith(";") -> directives += body.lines().map { "* $it" }
                     }
                 }
@@ -158,56 +169,56 @@ object LtspiceSchematic {
             }
         }
 
+        val allPins = pending.associateWith { symbol ->
+            definition(symbol)?.pins.orEmpty().map { (px, py) ->
+                val (dx, dy) = orient(px, py, symbol.orientation)
+                grid(symbol.x + dx, symbol.y + dy)
+            }
+        }
         val skipped = mutableListOf<String>()
         for (symbol in pending) {
-            // Library paths are written with doubled backslashes: Opamps\\AD822 in the file.
-            val path = symbol.name.split('\\', '/').filter { it.isNotEmpty() }
-            val leaf = path.last()
-            val folder = path.dropLast(1).joinToString("/").lowercase(Locale.ROOT)
-            val def = symbols[leaf.lowercase(Locale.ROOT)] ?: if (folder == "opamps") vendorOpAmp else null
+            val leaf = symbol.path.last()
+            val def = definition(symbol)
             val ref = symbol.attrs["InstName"] ?: leaf
             if (def == null) {
                 skipped += "$ref (${symbol.name})"
                 continue
             }
-            val ltPins = def.pins.map { (px, py) ->
-                val (dx, dy) = orient(px, py, symbol.orientation)
-                grid(symbol.x + dx, symbol.y + dy)
-            }
+            val ltPins = allPins.getValue(symbol)
             val pinDefs = PartLibrary[def.kind].pins
             if (symbol.name.lowercase(Locale.ROOT).let { it == "nmos4" || it == "pmos4" }) {
                 warnings += "$ref: Pepperjack MOSFETs tie the body to the source."
             }
-            // The orientation and offset that bring Pepperjack's pins closest to LTspice's.
+            // The orientation and place that bring Pepperjack's pins closest to LTspice's, clear of everything else.
             val natural = natural(symbol.orientation)
-            val (rotation, mirrored, origin) = (0..7).map { (it % 4) to (it >= 4) }.map { (rot, mir) ->
-                val offsets = pinDefs.map { pin ->
-                    val (tx, ty) = transformPoint(pin.x.toFloat(), pin.y.toFloat(), rot, mir)
+            val poses = (0..7).map { (it % 4) to (it >= 4) }
+            val turns = poses.map { (rotation, mirrored) ->
+                pinDefs.map { pin ->
+                    val (tx, ty) = transformPoint(pin.x.toFloat(), pin.y.toFloat(), rotation, mirrored)
                     GridPoint(tx.roundToInt(), ty.roundToInt())
                 }
-                val ox = ltPins.indices.map { ltPins[it].x - offsets[it].x }.sorted()[ltPins.size / 2]
-                val oy = ltPins.indices.map { ltPins[it].y - offsets[it].y }.sorted()[ltPins.size / 2]
-                val cost = ltPins.indices.sumOf { abs(ox + offsets[it].x - ltPins[it].x) + abs(oy + offsets[it].y - ltPins[it].y) }
-                Triple(Triple(rot, mir, GridPoint(ox, oy)), cost, if (rot to mir == natural) 0 else 1)
-            }.minWith(compareBy({ it.second }, { it.third })).first
+            }
+            val liking = poses.map { if (it == natural) 0 else 1 }
+            val drawn = wires.map { Segment(it.start, it.end) }
+            val points = parts.flatMap { it.pinPositions() } + (allPins - symbol).values.flatten()
+            val fit = PinFitter.fit(turns, liking, ltPins, drawn, points, step = 1)
+                ?: PinFitter.fit(turns, liking, ltPins, drawn, points, step = 1, reach = 8, wired = false)
+            if (fit == null) {
+                skipped += "$ref (${symbol.name})"
+                continue
+            }
+            val (rotation, mirrored) = poses[fit.turn]
             val generic = leaf.lowercase(Locale.ROOT) in genericOpAmps
             if (generic) warnings += "$ref: LTspice's $leaf is simulated with Pepperjack's generic op-amp (100 dB, 10 MHz)."
             val value = if (generic) SpiceModels.OPAMP else valueOf(def.kind, symbol, leaf)
-            val part = Part(nextId++, def.kind, ref, origin.x, origin.y, rotation, mirrored, value = value)
+            val part = Part(nextId++, def.kind, ref, fit.x, fit.y, rotation, mirrored, value = value)
             parts += part
-            val placed = pinDefs.map { pin ->
-                val (tx, ty) = transformPoint(pin.x.toFloat(), pin.y.toFloat(), rotation, mirrored)
-                GridPoint(origin.x + tx.roundToInt(), origin.y + ty.roundToInt())
-            }
-            placed.forEachIndexed { i, from ->
-                val to = ltPins[i]
-                if (from == to) return@forEachIndexed
-                // Square the stub off on whichever side keeps it clear of the part's other pins.
-                val others = (placed + ltPins).filterIndexed { j, _ -> j % placed.size != i }
-                val horizontalFirst = GridPoint(to.x, from.y)
-                val corner = if (passesThrough(from, horizontalFirst, to, others)) GridPoint(from.x, to.y) else horizontalFirst
-                wire(from, corner)
-                wire(corner, to)
+            fit.stubs.flatten().forEach { wire(it.a, it.b) }
+            // Where wires would touch what they should not, a pair of net labels joins the pins instead.
+            if (fit.stubs.all { it.isEmpty() }) fit.ends.forEachIndexed { i, end ->
+                if (end == ltPins[i]) return@forEachIndexed
+                val name = Connectivity.netName("${ref}_${pinDefs[i].name}").replace('+', 'p').replace('-', 'n')
+                for (at in listOf(ltPins[i], end)) parts += Part(nextId++, PartKind.LABEL, name, at.x, at.y, value = name)
             }
         }
         if (skipped.isNotEmpty()) {
@@ -217,15 +228,8 @@ object LtspiceSchematic {
         return Imported(Schematic(parts, wires, directives.joinToString("\n").trim()), warnings)
     }
 
-    private fun passesThrough(a: GridPoint, corner: GridPoint, b: GridPoint, points: List<GridPoint>): Boolean {
-        fun on(p: GridPoint, s: GridPoint, e: GridPoint) =
-            (p.x == s.x && p.x == e.x && p.y in minOf(s.y, e.y)..maxOf(s.y, e.y)) ||
-                (p.y == s.y && p.y == e.y && p.x in minOf(s.x, e.x)..maxOf(s.x, e.x))
-        return points.any { (on(it, a, corner) || on(it, corner, b)) && it != b }
-    }
-
     /** LTspice's orientation of a symbol offset: rotate, then mirror. */
-    private fun orient(px: Int, py: Int, orientation: String): Pair<Int, Int> = when (orientation) {
+    internal fun orient(px: Int, py: Int, orientation: String): Pair<Int, Int> = when (orientation) {
         "R90" -> -py to px
         "R180" -> -px to -py
         "R270" -> py to -px

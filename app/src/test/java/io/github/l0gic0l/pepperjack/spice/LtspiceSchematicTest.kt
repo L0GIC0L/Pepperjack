@@ -105,6 +105,28 @@ class LtspiceSchematicTest {
     }
 
     @Test
+    fun aSwitchDoesNotShortItsControl() {
+        // Its + control is the lower one in LTspice and the upper one in Pepperjack.
+        val asc = """
+            Version 4
+            SHEET 1 880 680
+            WIRE 0 16 0 -32
+            WIRE -48 80 -96 80
+            WIRE -48 32 -96 32
+            FLAG 0 -32 a
+            FLAG 0 96 b
+            FLAG -96 80 cp
+            FLAG -96 32 cn
+            SYMBOL sw 0 0 R0
+            SYMATTR InstName S1
+            SYMATTR Value MYSW
+        """.trimIndent()
+        val (lines, imported) = netlist(asc)
+        assertTrue(lines.toString(), "S1 a b cp cn MYSW" in lines)
+        assertTrue(imported.warnings.isEmpty())
+    }
+
+    @Test
     fun decodesWindows1252AndUtf16() {
         val latin = "Version 4\nSYMATTR Value 1µ\n".toByteArray(Charsets.ISO_8859_1)
         assertTrue(LtspiceSchematic.decode(latin).contains("1µ"))
