@@ -24,6 +24,7 @@ import io.github.l0gic0l.pepperjack.sim.WaveStats
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -404,6 +405,12 @@ fun MeasureMenu(mask: Int, labels: List<String> = Measure.entries.map { it.label
             modifier = Modifier.testTag(SCOPE_MEASURE),
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            // On top, where they are in reach however long the list is.
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = { onMask(0) }, enabled = mask != 0) { Text("Clear all") }
+                TextButton(onClick = { open = false }) { Text("Done") }
+            }
+            HorizontalDivider()
             labels.forEachIndexed { i, label ->
                 val on = mask and (1 shl i) != 0
                 DropdownMenuItem(
@@ -412,9 +419,6 @@ fun MeasureMenu(mask: Int, labels: List<String> = Measure.entries.map { it.label
                     onClick = { onMask(mask xor (1 shl i)) },
                 )
             }
-            HorizontalDivider()
-            if (mask != 0) DropdownMenuItem(text = { Text("Clear all") }, onClick = { onMask(0); open = false })
-            DropdownMenuItem(text = { Text("Done") }, onClick = { open = false })
         }
     }
 }
