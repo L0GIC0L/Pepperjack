@@ -116,6 +116,7 @@ import io.github.l0gic0l.pepperjack.model.isLcd
 import io.github.l0gic0l.pepperjack.model.isMeter
 import io.github.l0gic0l.pepperjack.sim.Plot
 import io.github.l0gic0l.pepperjack.sim.PlotKind
+import io.github.l0gic0l.pepperjack.sim.Power
 import io.github.l0gic0l.pepperjack.spice.LtspiceWriter
 import io.github.l0gic0l.pepperjack.spice.NetlistResult
 import io.github.l0gic0l.pepperjack.spice.Netlister
@@ -518,8 +519,8 @@ fun EditorScreen(
                 onDismiss = { viewModel.openEditor(null) },
                 onBrowseOnline = { onBrowseModels(part.kind.name) },
                 usualTolerance = Variations.usualTolerance(circuit.analysis, part),
-            ) { ref, value, tolerance ->
-                viewModel.updatePart(part.id, ref, value, tolerance)
+            ) { ref, value, tolerance, rating ->
+                viewModel.updatePart(part.id, ref, value, tolerance, rating)
                 viewModel.openEditor(null)
             }
         }
@@ -636,6 +637,7 @@ private fun SchematicPane(
                     onMoveGroup = viewModel::moveGroup,
                     fitClearBottom = 72.dp,
                     energized = energized,
+                    overloaded = remember(state.result) { Power.worst(state.result?.plots.orEmpty()).mapTo(HashSet()) { it.first.partId } },
                 )
                 if (animator != null) {
                     LiveOverlay(

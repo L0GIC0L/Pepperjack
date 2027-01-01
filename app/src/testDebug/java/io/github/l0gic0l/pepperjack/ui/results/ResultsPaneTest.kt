@@ -26,8 +26,11 @@ import io.github.l0gic0l.pepperjack.model.SpiceDialect
 import io.github.l0gic0l.pepperjack.sim.Noise
 import io.github.l0gic0l.pepperjack.sim.NoiseTotals
 import io.github.l0gic0l.pepperjack.sim.Plot
+import io.github.l0gic0l.pepperjack.sim.PartPower
 import io.github.l0gic0l.pepperjack.sim.PlotKind
+import io.github.l0gic0l.pepperjack.sim.Power
 import io.github.l0gic0l.pepperjack.sim.Quantity
+import io.github.l0gic0l.pepperjack.sim.Rating
 import io.github.l0gic0l.pepperjack.sim.SimulationResult
 import io.github.l0gic0l.pepperjack.sim.Vector
 import io.github.l0gic0l.pepperjack.ui.editor.AnalysisSheet
@@ -59,16 +62,18 @@ class ResultsPaneTest {
     private var result by mutableStateOf<SimulationResult?>(null)
     private var kept by mutableStateOf<SimulationResult?>(null)
 
+    private var toggled = ""
+
     private var measures by mutableStateOf(emptyMap<PlotKind, Int>())
 
     private fun show(plots: List<Plot>, spread: Boolean, vararg traces: String) {
-        result = SimulationResult(plots, emptyList(), emptyList(), null, spread = spread)
+        result = SimulationResult(plots, emptyList(), Power.warnings(plots), null, spread = spread)
         compose.setContent {
             PepperjackTheme(UiPrefs(theme = ThemeMode.LIGHT, dynamicColor = false)) {
                 Surface {
                     ResultsPane(
                         result, kept, { kept = if (it) result else null }, false, null,
-                        mapOf(plots.first().kind to traces.toSet()), { _, _ -> }, { measures[it] ?: 0 }, { kind, mask -> measures = measures + (kind to mask) }, {}, { exported = it },
+                        mapOf(plots.first().kind to traces.toSet()), { _, name -> toggled = name }, { measures[it] ?: 0 }, { kind, mask -> measures = measures + (kind to mask) }, {}, { exported = it },
                     )
                 }
             }
@@ -241,6 +246,10 @@ class ResultsPaneTest {
         compose.onNodeWithText("Apply").performScrollTo().performClick()
         assertEquals(".dc V1 0 5 0.1", applied!!.toSpice())
         assertEquals("85", applied!!.temperature)
+        assertTrue(!applied!!.power)
+        compose.onNodeWithText("Power of every part").performScrollTo().performClick()
+        compose.onNodeWithText("Apply").performScrollTo().performClick()
+        assertTrue(applied!!.power)
         compose.onNodeWithText("Sweep V1").performScrollTo().performClick()
         compose.onNodeWithText("Temperature").performClick()
         compose.waitForIdle()
@@ -258,15 +267,42 @@ class ResultsPaneTest {
         var saved = ""
         compose.setContent {
             PepperjackTheme(UiPrefs(theme = ThemeMode.LIGHT, dynamicColor = false)) {
-                PartEditorSheet(Part(1, PartKind.RESISTOR, "R1", 0, 0, value = "10k"), emptyList(), {}, {}, "5") { ref, value, tolerance -> saved = "$ref $value $tolerance" }
+                PartEditorSheet(Part(1, PartKind.RESISTOR, "R1", 0, 0, value = "10k"), emptyList(), {}, {}, "5") { ref, value, tolerance, rating -> saved = "$ref $value $tolerance $rating" }
             }
         }
         compose.onNodeWithText("For runs with tolerances. Leave it empty for 5 %, as for all parts of this kind.").assertExists()
         compose.onNodeWithText("Tolerance ± %").performTextInput("0.1")
+        compose.onNodeWithText("Power rating (W)").performScrollTo().performTextInput("1/4")
         compose.waitForIdle()
         picture("sheet-part")
         compose.onNodeWithText("Save").performScrollTo().performClick()
-        assertEquals("R1 10k 0.1", saved)
+        assertEquals("R1 10k 0.1 1/4", saved)
+    }
+
+    @Test
+    fun thePowerPageShowsWhereItGoes() {
+        val t = DoubleArray(101) { it * 1e-5 }
+        fun p(id: Long, ref: String, average: Double, peak: Double, limit: Double?) =
+            PartPower(id, ref, "p(${ref.lowercase()})", average, minOf(average, 0.0), peak, Rating.POWER, limit, average, true)
+        show(
+            Plot(
+                "tran1", "Regulator", PlotKind.TRAN, Vector("time", Quantity.TIME, t),
+                listOf("v1", "rl", "q1").map { Vector("p($it)", Quantity.POWER, DoubleArray(t.size) { i -> sin(i / 10.0) }, title = "P(${it.uppercase()})") },
+                power = listOf(p(1, "V1", -7.0, 0.0, null), p(2, "RL", 3.5, 4.0, 5.0), p(3, "Q1", 3.3, 6.0, 2.0)),
+            ),
+            "p(v1)",
+        )
+        compose.onNodeWithText("Q1 takes 3.3 W on average, and is rated for 2 W.").assertIsDisplayed()
+        compose.onNodeWithText("Power").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("7 W from the sources").assertIsDisplayed()
+        compose.onNodeWithText("50.0 % of what the sources give").assertIsDisplayed()
+        compose.onNodeWithText("Beyond its rating of 2 W").assertIsDisplayed()
+        picture("results-power")
+        compose.onNodeWithText("RL").performClick()
+        compose.waitForIdle()
+        assertEquals("p(rl)", toggled)
+        compose.onNodeWithText("Measure").assertIsDisplayed()
     }
 
     @Test

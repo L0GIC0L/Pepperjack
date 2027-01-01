@@ -3,6 +3,8 @@ package io.github.l0gic0l.pepperjack.ui.editor
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +48,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -83,6 +86,7 @@ import io.github.l0gic0l.pepperjack.model.SwitchValue
 import io.github.l0gic0l.pepperjack.model.TransformerValue
 import io.github.l0gic0l.pepperjack.model.ValueEditor
 import io.github.l0gic0l.pepperjack.model.def
+import io.github.l0gic0l.pepperjack.sim.Rating
 import io.github.l0gic0l.pepperjack.spice.ModelFamily
 import io.github.l0gic0l.pepperjack.spice.SpiceModels
 import io.github.l0gic0l.pepperjack.spice.Temperature
@@ -211,13 +215,14 @@ fun PartEditorSheet(
     onBrowseOnline: () -> Unit,
     /** The tolerance in percent of all parts of this kind. */
     usualTolerance: String,
-    onSave: (ref: String, value: String, tolerance: String) -> Unit,
+    onSave: (ref: String, value: String, tolerance: String, rating: String) -> Unit,
 ) {
     val def = part.def
     var ref by remember(part.id) { mutableStateOf(part.ref) }
     var value by remember(part.id) { mutableStateOf(part.value.ifBlank { if (def.editor == ValueEditor.MODEL) def.defaultValue else part.value }) }
     var source by remember(part.id) { mutableStateOf(SourceSpec.parse(part.value)) }
     var tolerance by remember(part.id) { mutableStateOf(part.tolerance) }
+    var rating by remember(part.id) { mutableStateOf(part.rating) }
     val unit = if (part.kind == PartKind.CURRENT) "A" else "V"
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -337,6 +342,7 @@ fun PartEditorSheet(
             }
             val spec = if (def.editor == ValueEditor.SOURCE) source.toSpice() else value
             if (Variations.valueOf(part.copy(value = spec)) != null) ToleranceField(tolerance, usualTolerance) { tolerance = it }
+            Rating.of(part.kind)?.let { kind -> RatingField(kind, rating) { rating = it } }
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 8.dp).navigationBarsPadding(),
                 horizontalArrangement = Arrangement.End,
@@ -349,7 +355,7 @@ fun PartEditorSheet(
                         ValueEditor.LABEL -> value.trim().ifEmpty { "net" }
                         else -> value
                     }
-                    onSave(if (part.kind == PartKind.LABEL) newValue else ref, newValue, tolerance)
+                    onSave(if (part.kind == PartKind.LABEL) newValue else ref, newValue, tolerance, rating)
                 }) { Text("Save") }
             }
         }
@@ -373,6 +379,30 @@ internal fun ToleranceField(value: String, usual: String, onChange: (String) -> 
         isError = wrong,
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** What one part can take, empty when that is not known. */
+@Composable
+internal fun RatingField(rating: Rating, value: String, onChange: (String) -> Unit) {
+    val wrong = value.isNotBlank() && Rating.parse(value) == null
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text("${rating.label} (${rating.unit})") },
+        supportingText = {
+            Text(
+                when {
+                    wrong -> "Not a number above zero, such as 0.25 or 1/4. Nothing is checked."
+                    rating == Rating.POWER -> "With one, a run warns when the part takes more on average."
+                    rating == Rating.VOLTAGE -> "With one, a run warns when the part ever gets more."
+                    else -> "With one, a run warns when the part ever carries more."
+                },
+            )
+        },
+        isError = wrong,
+        singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
 }
@@ -653,6 +683,7 @@ fun AnalysisSheet(
                 val swept = (draft.type == AnalysisType.DC && draft.dcSource == SWEEP_TEMPERATURE) || (draft.repeat == Repeat.SWEEP && draft.sweepPart == SWEEP_TEMPERATURE)
                 if (!swept) TemperatureField(draft.temperature) { draft = draft.copy(temperature = it) }
                 RepeatSettings(draft, sweepable, ownTolerances) { draft = it }
+                if (draft.type != AnalysisType.AC && draft.type != AnalysisType.NOISE) PowerSetting(draft.power) { draft = draft.copy(power = it) }
             } else {
                 Text(
                     "Analyses come from the netlist itself (.tran, .ac, .dc, .op, .noise, .step and .control blocks).",
@@ -669,6 +700,23 @@ fun AnalysisSheet(
                 Button(onClick = { onApply(draft, chosenDialect) }) { Text("Apply") }
             }
         }
+    }
+}
+
+@Composable
+internal fun PowerSetting(checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Power of every part")
+            Text(
+                "Shows where the power goes, and how much of it gets to the load. Parts with a rating are always measured.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked, onCheckedChange = null)
     }
 }
 

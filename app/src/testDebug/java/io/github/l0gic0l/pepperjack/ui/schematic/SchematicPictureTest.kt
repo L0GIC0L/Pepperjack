@@ -34,7 +34,7 @@ class SchematicPictureTest {
 
     @Test
     fun drawsTheWholeSheetOnWhite() {
-        val examples = listOf("Sallen-Key low-pass" to "share-picture", "SCR latch with reset" to "share-picture-notes")
+        val examples = listOf("Sallen-Key low-pass" to "share-picture", "SCR latch with reset" to "share-picture-notes", "Where the power goes" to "share-picture-power")
         for ((title, name) in examples) {
             val bitmap = picture(Examples.all.first { it.title == title }.build().schematic, name)
             val w = bitmap.width

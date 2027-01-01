@@ -12,6 +12,7 @@ import io.github.l0gic0l.pepperjack.model.Repeat
 import io.github.l0gic0l.pepperjack.model.SpiceDialect
 import io.github.l0gic0l.pepperjack.sim.EngineStatus
 import io.github.l0gic0l.pepperjack.sim.LiveView
+import io.github.l0gic0l.pepperjack.sim.Power
 import io.github.l0gic0l.pepperjack.spice.ModelZoo
 import io.github.l0gic0l.pepperjack.spice.Netlister
 import io.github.l0gic0l.pepperjack.spice.Variations
@@ -77,6 +78,19 @@ class EngineInstrumentedTest {
         assertTrue("${noise.input}", noise.input in 1.57e-6..1.63e-6)
         assertTrue("${noise.parts}", noise.parts.map { it.first }.take(3) == listOf("R4", "R3", "Q1"))
         assertTrue("${plot.vectors.map { it.label }}", plot.vectors.map { it.label }.containsAll(listOf("Output noise", "Input noise", "R4")))
+    }
+
+    /** The figures are desktop ngspice 47's. */
+    @Test
+    fun powerGoesToTheLoadAndTheTransistor(): Unit = runBlocking {
+        val circuit = Examples.all.first { it.title == "Where the power goes" }.build()
+        val netlist = Netlister.netlist(circuit)
+        val result = container.engine.run(listOf(null to netlist.text), SpiceDialect.Default, finish = { Power.withoutMeters(Power.addTo(it, circuit.schematic, netlist)) })
+        val powers = result.plots.single().power!!.associate { it.ref to it.typical }
+        for ((ref, watts) in mapOf("V1" to -6.603, "RL" to 2.899, "Q1" to 3.526, "R1" to 0.105)) {
+            assertTrue("$powers", kotlin.math.abs(powers.getValue(ref) - watts) < 0.01)
+        }
+        assertTrue("${result.warnings}", result.warnings.single().startsWith("Q1 takes 3.53 W"))
     }
 
     /**

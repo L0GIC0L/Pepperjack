@@ -53,6 +53,8 @@ class SimulationEngine(context: Context, private val workingDirectory: File) {
         probes: List<ProbeVector> = emptyList(),
         warnings: List<String> = emptyList(),
         spread: Boolean = false,
+        /** What to work out from each plot, and to leave out of it. */
+        finish: (Plot) -> Plot = { it },
     ): SimulationResult = mutex.withLock {
         withContext(Dispatchers.IO) {
             val started = SystemClock.elapsedRealtime()
@@ -116,7 +118,7 @@ class SimulationEngine(context: Context, private val workingDirectory: File) {
                             .filter { it != "const" }
                             .mapNotNull { readPlot(it, step.label) }
                             .sortedWith(compareBy({ it.name.length }, { it.name })),
-                    )
+                    ).map(finish)
                     // Many runs of a long transient would not fit in memory.
                     plots += if (deck.runs.size == 1) found else found.map { p -> p.copy(vectors = p.vectors.filterNot { it.isInternal }) }
                     kept = plots.sumOf { p -> p.vectors.sumOf { it.size.toLong() * (if (it.isComplex) 2 else 1) } }
@@ -141,7 +143,7 @@ class SimulationEngine(context: Context, private val workingDirectory: File) {
                 // Stable, so that the runs stay in order.
                 plots = plots.sortedWith(if (deck.runs.size > 1) compareBy { it.kind.ordinal } else compareBy({ it.kind.ordinal }, { it.name })),
                 log = log,
-                warnings = warnings + deck.warnings + if (full) listOf("Not all runs were done, as their results take up too much memory. A longer time step or fewer runs help.") else emptyList(),
+                warnings = warnings + deck.warnings + Power.warnings(plots) + if (full) listOf("Not all runs were done, as their results take up too much memory. A longer time step or fewer runs help.") else emptyList(),
                 error = error,
                 probes = probes,
                 spread = spread,

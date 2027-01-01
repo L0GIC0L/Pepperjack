@@ -24,8 +24,8 @@ internal class Sheet {
     val wires = mutableListOf<Wire>()
     val probes = mutableListOf<Probe>()
 
-    fun part(kind: PartKind, ref: String, x: Int, y: Int, rotation: Int = 0, value: String? = null, mirrored: Boolean = false): Part {
-        val part = Part(nextId++, kind, ref, x, y, rotation, mirrored, value = value ?: PartLibrary[kind].defaultValue)
+    fun part(kind: PartKind, ref: String, x: Int, y: Int, rotation: Int = 0, value: String? = null, mirrored: Boolean = false, rating: String = ""): Part {
+        val part = Part(nextId++, kind, ref, x, y, rotation, mirrored, value = value ?: PartLibrary[kind].defaultValue, rating = rating)
         parts += part
         return part
     }

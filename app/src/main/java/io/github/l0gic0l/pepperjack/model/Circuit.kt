@@ -80,6 +80,8 @@ data class Part(
     val meter: MeterMode = MeterMode.NOW,
     /** In percent, in place of the one for all parts of its kind; empty without one of its own. */
     val tolerance: String = "",
+    /** What it can take: watts, volts for a capacitor, amperes for an inductor; empty when that is not known. */
+    val rating: String = "",
 ) {
     val origin: GridPoint get() = GridPoint(x, y)
 }
@@ -182,6 +184,8 @@ data class AnalysisConfig(
     val toleranceRuns: Int = 30,
     /** In °C; empty for the 27 °C that models are specified at. */
     val temperature: String = "",
+    /** Whether to work out the power of every part, and not only of those with a rating. */
+    val power: Boolean = false,
 ) {
     /** [probedNet] is the net [noiseOutput] stands for when it is empty. */
     fun toSpice(probedNet: String = "out"): String = when (type) {

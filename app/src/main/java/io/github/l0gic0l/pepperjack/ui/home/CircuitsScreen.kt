@@ -105,6 +105,7 @@ import io.github.l0gic0l.pepperjack.data.ExampleCategory
 import io.github.l0gic0l.pepperjack.data.Examples
 import io.github.l0gic0l.pepperjack.model.Circuit
 import io.github.l0gic0l.pepperjack.model.CircuitKind
+import io.github.l0gic0l.pepperjack.sim.Power
 import io.github.l0gic0l.pepperjack.spice.Netlister
 import io.github.l0gic0l.pepperjack.ui.adaptive.LocalScreenSettled
 import io.github.l0gic0l.pepperjack.ui.adaptive.currentFold
@@ -273,7 +274,7 @@ private data class EitherSide(val first: Int) : GridCells {
 }
 
 internal fun netlistText(circuit: Circuit): String =
-    if (circuit.kind == CircuitKind.SCHEMATIC) Netlister.netlist(circuit).text else circuit.netlist
+    if (circuit.kind == CircuitKind.SCHEMATIC) Netlister.netlist(Power.unmeasured(circuit)).text else circuit.netlist
 
 @Composable
 private fun EmptyCircuits(modifier: Modifier, onNew: () -> Unit) {

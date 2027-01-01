@@ -8,6 +8,7 @@ import io.github.l0gic0l.pepperjack.model.Part
 import io.github.l0gic0l.pepperjack.model.PartKind
 import io.github.l0gic0l.pepperjack.model.def
 import io.github.l0gic0l.pepperjack.model.pinPositions
+import io.github.l0gic0l.pepperjack.sim.Power
 import java.nio.charset.Charset
 import java.util.Locale
 
@@ -60,7 +61,7 @@ object LtspiceWriter {
         val warnings = mutableListOf<String>()
         val labelled = withNetLabels(circuit, library, asText)
         val schematic = labelled.schematic
-        val netlist = Netlister.netlist(labelled, library)
+        val netlist = Netlister.netlist(Power.unmeasured(labelled), library)
 
         fun at(p: GridPoint) = GridPoint(p.x * SCALE, p.y * SCALE)
         val pins = schematic.parts.filter { it.kind != PartKind.PROBE && it.kind != PartKind.TEXT }
@@ -155,7 +156,7 @@ object LtspiceWriter {
 
     /** Names the nets that a SPICE line on the sheet has to refer to, by a label at the pin. */
     private fun withNetLabels(circuit: Circuit, library: Map<String, LibraryModel>, asText: Set<Long>): Circuit {
-        val netlist = Netlister.netlist(circuit, library)
+        val netlist = Netlister.netlist(Power.unmeasured(circuit), library)
         val used = netlist.pinNets.values.flatten().mapTo(HashSet()) { it.lowercase(Locale.ROOT) }
         val labels = LinkedHashMap<String, Part>()
         var id = circuit.schematic.nextId

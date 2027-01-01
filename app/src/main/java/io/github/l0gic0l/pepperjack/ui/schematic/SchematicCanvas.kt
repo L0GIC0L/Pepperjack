@@ -120,6 +120,8 @@ fun SchematicCanvas(
     fitClearBottom: Dp = 0.dp,
     /** Relays pulled in at the live run's playback time. */
     energized: Set<Long> = emptySet(),
+    /** Parts that took more than their rating in the last run. */
+    overloaded: Set<Long> = emptySet(),
 ) {
     val colors = LocalCircuitColors.current
     val textMeasurer = rememberTextMeasurer()
@@ -128,6 +130,7 @@ fun SchematicCanvas(
     val maxScale = with(density) { 96.dp.toPx() }
     val touchTolerance = with(density) { 14.dp.toPx() }
     val labelBackground = androidx.compose.material3.MaterialTheme.colorScheme.tertiaryContainer
+    val overloadedColor = androidx.compose.material3.MaterialTheme.colorScheme.error
     val labelText = androidx.compose.material3.MaterialTheme.colorScheme.onTertiaryContainer
 
     val currentSchematic by rememberUpdatedState(schematic)
@@ -347,6 +350,7 @@ fun SchematicCanvas(
                 part.id == state.selectedPartId || part.id in state.group -> colors.selection
                 // A probe takes the colour of its trace, as in LTspice.
                 part.kind == PartKind.PROBE -> probeColors[Probe(ProbeType.VOLTAGE, part.x, part.y)] ?: colors.part
+                part.id in overloaded -> overloadedColor
                 else -> colors.part
             }
             drawPart(part, transform, color, stroke, textMeasurer, dx, dy, energized = part.id in energized)
