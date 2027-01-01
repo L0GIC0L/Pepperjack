@@ -28,6 +28,8 @@ import io.github.l0gic0l.pepperjack.model.pinPositions
 import io.github.l0gic0l.pepperjack.sim.LiveView
 import io.github.l0gic0l.pepperjack.sim.Noise
 import io.github.l0gic0l.pepperjack.sim.PlotKind
+import io.github.l0gic0l.pepperjack.sim.Power
+import io.github.l0gic0l.pepperjack.sim.Rating
 import io.github.l0gic0l.pepperjack.sim.Quantity
 import io.github.l0gic0l.pepperjack.sim.SimulationResult
 import io.github.l0gic0l.pepperjack.spice.Connectivity
@@ -475,8 +477,8 @@ class EditorViewModel(private val container: AppContainer, private val circuitId
         s.copy(parts = s.parts.filter { it.id != id }, probes = s.probes.filterNot { it.type == ProbeType.CURRENT && it.partId == id })
     }
 
-    fun updatePart(id: Long, ref: String, value: String, tolerance: String) = edit { s ->
-        s.copy(parts = s.parts.map { if (it.id == id) it.copy(ref = ref.trim().ifEmpty { it.ref }, value = value.trim(), tolerance = tolerance.trim().takeIf { t -> Variations.percent(t) != null && !t.startsWith("-") } ?: "") else it })
+    fun updatePart(id: Long, ref: String, value: String, tolerance: String, rating: String) = edit { s ->
+        s.copy(parts = s.parts.map { if (it.id == id) it.copy(ref = ref.trim().ifEmpty { it.ref }, value = value.trim(), tolerance = tolerance.trim().takeIf { t -> Variations.percent(t) != null && !t.startsWith("-") } ?: "", rating = rating.trim().takeIf { r -> Rating.parse(r) != null } ?: "") else it })
     }
 
     /** Adds or removes the current probe on [partId]. */
@@ -557,6 +559,7 @@ class EditorViewModel(private val container: AppContainer, private val circuitId
                         runs.mapIndexed { i, run -> run.label to if (i == 0) netlist.text else Netlister.netlist(run.circuit, index).text },
                         dialect, netlist.probeVectors, warnings + netlist.warnings,
                         spread = runs.first().label == Variations.NOMINAL,
+                        finish = { Power.withoutMeters(Power.addTo(it, circuit.schematic, netlist)) },
                     )
                 } else {
                     container.engine.run(circuit.netlist, dialect)
@@ -603,7 +606,9 @@ class EditorViewModel(private val container: AppContainer, private val circuitId
                 }
                 val netlist = Netlister.netlist(circuit, container.library.index(), live = true)
                 Log.i(TAG, "Live run of ${circuit.name}: ${netlist.text.length} characters")
-                val result = container.engine.run(netlist.text, dialect, netlist.probeVectors, netlist.warnings)
+                val result = container.engine.run(
+                    listOf(null to netlist.text), dialect, netlist.probeVectors, netlist.warnings, finish = { Power.addTo(it, circuit.schematic, netlist) },
+                )
                 Log.i(
                     TAG,
                     "Live run of ${circuit.name} took ${result.elapsedMs} ms, native heap " +

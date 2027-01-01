@@ -11,6 +11,7 @@ import io.github.l0gic0l.pepperjack.model.Schematic
 import io.github.l0gic0l.pepperjack.model.SpiceDialect
 import io.github.l0gic0l.pepperjack.model.Wire
 import io.github.l0gic0l.pepperjack.model.pinPositions
+import io.github.l0gic0l.pepperjack.sim.Power
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -51,7 +52,7 @@ class LtspiceWriterTest {
 
     /** What comes back joins the same parts in the same way; only the names of nets may differ. */
     private fun assertSame(title: String, before: Circuit, after: Circuit) {
-        val a = elements(Netlister.netlist(before.copy(schematic = before.schematic.copy(probes = emptyList()))).text)
+        val a = elements(Netlister.netlist(Power.unmeasured(before.copy(schematic = before.schematic.copy(probes = emptyList())))).text)
         val b = elements(Netlister.netlist(after).text)
         assertEquals(title, a.keys, b.keys)
         val nets = Netlister.netlist(before).pinNets.values.flatten().map { it.lowercase(Locale.ROOT) }.toSet()

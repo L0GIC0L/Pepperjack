@@ -103,6 +103,7 @@ object Examples {
         Example("Lissajous figures (XY)", "1 kHz against 1.5 kHz, and an RC's 45° ellipse", X) { lissajous() },
         // Power supplies
         Example("7805 regulator", "12 V with 2 V of ripple in, a steady 5 V out", P) { regulator7805() },
+        Example("Where the power goes", "A zener and a transistor make 5.4 V from 12 V, but the transistor takes more than its 2 W; see Power in the results", P) { regulatorLosses() },
         Example("LM317 adjustable supply", "Vout = 1.25 V × (1 + RV1 / R1); turn RV1 while live", P, live = true) { lm317Supply() },
         Example("Boost converter", "5 V to about 10 V at 100 kHz with a logic-level MOSFET", P) { boostConverter() },
         Example(

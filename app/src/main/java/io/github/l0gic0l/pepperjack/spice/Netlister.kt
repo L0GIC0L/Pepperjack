@@ -19,6 +19,7 @@ import io.github.l0gic0l.pepperjack.model.ValueEditor
 import io.github.l0gic0l.pepperjack.model.Wire
 import io.github.l0gic0l.pepperjack.model.def
 import io.github.l0gic0l.pepperjack.model.pinPositions
+import io.github.l0gic0l.pepperjack.sim.Power
 import io.github.l0gic0l.pepperjack.util.Si
 import java.util.Locale
 
@@ -31,7 +32,7 @@ data class NetlistResult(
     val probeVectors: List<ProbeVector>,
     /** Net name of every pin, by part id, in pin order ("0" is ground). */
     val pinNets: Map<Long, List<String>> = emptyMap(),
-    /** Live netlists only: the vector holding the current flowing from the net into each pin. */
+    /** The vector holding the current flowing from the net into each pin: of every part when live, and otherwise of [measured]. */
     val pinCurrents: Map<Long, List<String>> = emptyMap(),
     /** Live netlists only: the analysis that runs (transient or operating point). */
     val liveAnalysis: AnalysisType? = null,
@@ -45,6 +46,8 @@ data class NetlistResult(
     val analysis: String? = null,
     /** The temperature line from the simulation settings, unless a directive has one. */
     val temperature: String? = null,
+    /** The parts whose power the run works out. */
+    val measured: Set<Long> = emptySet(),
 )
 
 /**
@@ -146,7 +149,7 @@ object Netlister {
     private val userModel = Regex("""(?im)^\s*\.model\s+(\S+)\s+([A-Za-z_]+)""")
 
     /**
-     * Name prefix of the zero-volt sources that measure pin currents in live netlists. ngspice
+     * Name prefix of the zero-volt sources that measure pin currents. ngspice
      * reports their currents as lower-case "vpj_…#branch" vectors, which are hidden from traces.
      */
     const val LIVE_AMMETER = "Vpj_"
@@ -259,6 +262,8 @@ object Netlister {
 
         val currentProbes = schematic.probes.filter { it.type == ProbeType.CURRENT }.map { it.partId }.toSet()
 
+        val measured = Power.measured(circuit)
+
         fun modelOf(part: Part, def: PartDef) = part.value.trim().substringBefore(' ').ifBlank { def.defaultValue }
 
         for (part in schematic.parts) {
@@ -290,7 +295,7 @@ object Netlister {
                 probeVectors += ProbeVector(probe, vector, "I(${part.ref})")
             }
 
-            if (live) {
+            if (live || part.id in measured) {
                 pinCurrents[part.id] = nets.indices.map { i ->
                     val node = "pj_${part.id}_$i"
                     val ammeter = "$LIVE_AMMETER${part.id}_$i"
@@ -481,7 +486,7 @@ object Netlister {
                 if (needsIdealOpAmp) appendLine(SpiceModels.idealOpAmp)
                 subckts.forEach { appendLine(it.text) }
             }
-            if (saves.isNotEmpty() || live) {
+            if (saves.isNotEmpty() || live || measured.isNotEmpty()) {
                 appendLine()
                 appendLine(".save all")
                 saves.distinct().forEach { appendLine(it) }
@@ -494,7 +499,7 @@ object Netlister {
         }
         return NetlistResult(
             text, warnings.distinct(), probeVectors, pinNets, pinCurrents, liveAnalysis,
-            elementsOf.mapValues { elements.slice(it.value) }, builtIns.toList(), includes.toList(), analysisLine, temperatureLine,
+            elementsOf.mapValues { elements.slice(it.value) }, builtIns.toList(), includes.toList(), analysisLine, temperatureLine, measured,
         )
     }
 

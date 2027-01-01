@@ -5,6 +5,7 @@ something turns out to be slow, ugly or wrong on a real phone.
 
 ## Done
 
+- **0.9.0** The power of each part, where it goes, and a warning for a part beyond its rating.
 - **0.8.0** Temperature: as a setting of a circuit, as the axis of a DC sweep, and as what changes from run to run. A
   tolerance of its own for a single part.
 - **0.7.0** Measurements kept with a circuit: rise and fall time, overshoot, bandwidth, and gain and phase margin.
@@ -15,10 +16,6 @@ something turns out to be slow, ugly or wrong on a real phone.
 - **0.3.0** Spectrum and distortion of a waveform. Noise analysis, with the share of each part.
 
 ## Next
-
-- Power and efficiency of each part, and a warning for a part beyond its rating.
-
-## Later
 
 - Subcircuits drawn as a sheet of their own.
 

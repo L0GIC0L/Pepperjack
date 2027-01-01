@@ -221,6 +221,23 @@ internal fun zenerRegulator(): Circuit = Sheet().run {
     circuit("Zener regulator", op)
 }
 
+internal fun regulatorLosses(): Circuit = Sheet().run {
+    supply("V1", 0, 0, "DC 12")
+    w(0, 0, 0, -10, 8, -10, 14, -10, 14, -4)
+    part(RESISTOR, "R1", 8, -10, value = "330", rating = "1/4")
+    w(8, -6, 8, -2, 11, -2)
+    part(ZENER, "D1", 8, 2, U, "1N4735A", rating = "1")
+    ground(8, 2)
+    // Without a heat sink.
+    part(NPN, "Q1", 13, -2, value = "TIP31C", rating = "2")
+    w(14, 0, 20, 0)
+    part(RESISTOR, "RL", 20, 0, value = "10", rating = "5")
+    ground(20, 4)
+    label(20, 0, "out")
+    probe(20, 0)
+    circuit("Where the power goes", op.copy(power = true))
+}
+
 internal fun diodeClipper(): Circuit = Sheet().run {
     supply("V1", 0, 0, "SIN(0 5 1k)")
     w(0, 0, 0, -4, 2, -4)

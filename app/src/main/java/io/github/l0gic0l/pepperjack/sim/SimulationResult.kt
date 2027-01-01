@@ -7,10 +7,10 @@ import kotlin.math.log10
 
 enum class Quantity(val unit: String) {
     VOLTAGE("V"), CURRENT("A"), TIME("s"), FREQUENCY("Hz"),
-    VOLTAGE_DENSITY("V/√Hz"), CURRENT_DENSITY("A/√Hz"), TEMPERATURE("°C"), OTHER("");
+    VOLTAGE_DENSITY("V/√Hz"), CURRENT_DENSITY("A/√Hz"), TEMPERATURE("°C"), POWER("W"), OTHER("");
 
     companion object {
-        /** Maps ngspice's simvectype (SV_TIME = 1, SV_FREQUENCY, SV_VOLTAGE, SV_CURRENT, the densities, and SV_TEMP = 14). */
+        /** Maps ngspice's simvectype (SV_TIME = 1, SV_FREQUENCY, SV_VOLTAGE, SV_CURRENT, the densities, and SV_TEMP = 14). Power is never read, only worked out. */
         fun fromSpiceType(type: Int) = when (type) {
             1 -> TIME
             2 -> FREQUENCY
@@ -89,6 +89,8 @@ data class Plot(
     val stepLabel: String? = null,
     /** What a [PlotKind.NOISE] plot adds up to. */
     val noise: NoiseTotals? = null,
+    /** What each measured part took, if any were measured. */
+    val power: List<PartPower>? = null,
 )
 
 data class LogLine(val text: String, val isError: Boolean)

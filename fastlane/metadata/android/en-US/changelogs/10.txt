@@ -1,0 +1,3 @@
+Where the power goes. Switch on "Power of every part" in the simulation settings, and the results get a Power tab: what the sources give, what each part takes, and how much of it reaches the load. Tap a part to plot its power over time.
+
+Ratings. Open a part and type what it can take: watts, volts for a capacitor, amperes for an inductor. A run warns when it gets more, and the part turns red on the sheet. New example: Where the power goes.

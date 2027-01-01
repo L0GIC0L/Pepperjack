@@ -148,14 +148,18 @@ fun ResultsPane(
         }
         val groups = remember(result) { result.plots.groupBy { it.kind }.toSortedMap(compareBy { it.ordinal }) }
         val tabs = groups.keys.toList()
-        var selectedTab by rememberSaveable(result) { mutableIntStateOf(if (result.succeeded) 0 else tabs.size) }
-        val tabIndex = selectedTab.coerceIn(0, tabs.size)
+        var selectedTab by rememberSaveable(result) { mutableIntStateOf(if (result.succeeded) 0 else Int.MAX_VALUE) }
+        // Of an analysis beside others, such as an operating point before a transient, the one that took time.
+        val powered = remember(result) { groups.entries.lastOrNull { (_, plots) -> plots.any { !it.power.isNullOrEmpty() } } }
+        val logTab = tabs.size + if (powered != null) 1 else 0
+        val tabIndex = selectedTab.coerceIn(0, logTab)
 
         PrimaryScrollableTabRow(selectedTabIndex = tabIndex, edgePadding = 8.dp) {
             tabs.forEachIndexed { index, kind ->
                 Tab(selected = tabIndex == index, onClick = { selectedTab = index }, text = { Text(kind.label) })
             }
-            Tab(selected = tabIndex == tabs.size, onClick = { selectedTab = tabs.size }, text = { Text("Log") })
+            if (powered != null) Tab(selected = tabIndex == tabs.size, onClick = { selectedTab = tabs.size }, text = { Text("Power") })
+            Tab(selected = tabIndex == logTab, onClick = { selectedTab = logTab }, text = { Text("Log") })
         }
         result.error?.let { MessageCard(it, isError = true) }
         if (result.warnings.isNotEmpty()) WarningsCard(result.warnings)
@@ -163,7 +167,13 @@ fun ResultsPane(
         TabPages(tabIndex, Modifier.weight(1f).clipToBounds()) { page ->
             // A page on its way out may be past the tabs of a newer result.
             val kind = tabs.getOrNull(page)
-            if (kind == null) {
+            if (kind == null && powered != null && page == tabs.size) {
+                val (from, plots) = powered
+                PowerPage(from, plots, if (from == PlotKind.OP) null else { part ->
+                    if (part.vector !in traces[from].orEmpty()) onToggleTrace(from, part.vector)
+                    selectedTab = tabs.indexOf(from)
+                })
+            } else if (kind == null) {
                 LogView(result)
             } else {
                 val plots = groups.getValue(kind)
@@ -663,7 +673,8 @@ private fun OperatingPointTable(plots: List<Plot>, before: Plot?, keep: @Composa
         listOf(
             "Node voltages" to visible.filter { it.quantity == Quantity.VOLTAGE },
             "Branch and device currents" to visible.filter { it.quantity == Quantity.CURRENT },
-            "Other" to visible.filter { it.quantity != Quantity.VOLTAGE && it.quantity != Quantity.CURRENT },
+            "Power" to visible.filter { it.quantity == Quantity.POWER },
+            "Other" to visible.filter { it.quantity != Quantity.VOLTAGE && it.quantity != Quantity.CURRENT && it.quantity != Quantity.POWER },
         ).filter { it.second.isNotEmpty() }
     }
     SelectionContainer {

@@ -268,6 +268,10 @@ Pepperjack also fills two LTspice gaps that ngspice has:
 - Temperature: set the °C a circuit runs at, sweep it along the axis of a DC
   sweep, or run any analysis at several temperatures. `.temp` and `.step temp`
   work as directives too.
+- Power: switch on "Power of every part" in the analysis sheet, and the Power tab shows
+  what the sources give and where it goes. Each part's power is a trace too, `P(R1)`.
+- Ratings: give a part its watts (a capacitor its volts, an inductor its amperes), and a
+  run warns when it takes more. The part is drawn in red on the sheet.
 - Compare runs: keep a run with the pin above the plot, change the circuit, and the next
   one is laid over it. Traces are matched by name, so name the nets you compare.
 - Bode plots (magnitude and phase) for AC, an operating-point table, and the
