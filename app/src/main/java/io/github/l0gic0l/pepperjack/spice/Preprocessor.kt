@@ -176,7 +176,10 @@ object StepSweep {
         }
         return values.map { value ->
             val label = "${sweep.target}=$value"
-            if (sweep.isParam) {
+            if (sweep.isTemperature) {
+                val lines = Temperature.removeFrom(base.joinToString("\n")).lines()
+                StepRun("$value °C", (listOf(lines.first(), ".temp $value") + lines.drop(1)).joinToString("\n", postfix = "\n"))
+            } else if (sweep.isParam) {
                 StepRun(label, withParam(base, sweep.target, value))
             } else {
                 StepRun(label, base.joinToString("\n", postfix = "\n"), listOf("alter ${sweep.target} dc = $value"))
@@ -184,7 +187,9 @@ object StepSweep {
         }
     }
 
-    private class Sweep(val target: String, val isParam: Boolean, val values: List<String>)
+    private class Sweep(val target: String, val isParam: Boolean, val values: List<String>) {
+        val isTemperature get() = !isParam && target.equals("temp", ignoreCase = true)
+    }
 
     private fun parse(spec: String): Sweep? {
         val tokens = spec.trim().split(whitespace).toMutableList()
@@ -193,7 +198,7 @@ object StepSweep {
         val isParam = tokens.firstOrNull()?.equals("param", ignoreCase = true) == true
         if (isParam) tokens.removeAt(0)
         val target = tokens.removeFirstOrNull()?.takeIf { it.isNotEmpty() } ?: return null
-        if (!isParam && target.first().uppercaseChar() !in setOf('V', 'I')) return null
+        if (!isParam && !target.equals("temp", ignoreCase = true) && target.first().uppercaseChar() !in setOf('V', 'I')) return null
         if (tokens.firstOrNull()?.equals("list", ignoreCase = true) == true) {
             return tokens.drop(1).takeIf { it.isNotEmpty() }?.let { Sweep(target, isParam, it) }
         }

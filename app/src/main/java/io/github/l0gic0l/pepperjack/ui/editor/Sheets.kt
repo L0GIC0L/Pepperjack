@@ -77,6 +77,7 @@ import io.github.l0gic0l.pepperjack.model.ProbeReading
 import io.github.l0gic0l.pepperjack.model.ProbeValue
 import io.github.l0gic0l.pepperjack.model.Schematic
 import io.github.l0gic0l.pepperjack.model.Repeat
+import io.github.l0gic0l.pepperjack.model.SWEEP_TEMPERATURE
 import io.github.l0gic0l.pepperjack.model.SpiceDialect
 import io.github.l0gic0l.pepperjack.model.SwitchValue
 import io.github.l0gic0l.pepperjack.model.TransformerValue
@@ -84,6 +85,7 @@ import io.github.l0gic0l.pepperjack.model.ValueEditor
 import io.github.l0gic0l.pepperjack.model.def
 import io.github.l0gic0l.pepperjack.spice.ModelFamily
 import io.github.l0gic0l.pepperjack.spice.SpiceModels
+import io.github.l0gic0l.pepperjack.spice.Temperature
 import io.github.l0gic0l.pepperjack.spice.Variations
 import io.github.l0gic0l.pepperjack.util.Si
 import io.github.l0gic0l.pepperjack.ui.expressive.ConnectedChoice
@@ -207,12 +209,15 @@ fun PartEditorSheet(
     libraryModels: List<LibraryModel>,
     onDismiss: () -> Unit,
     onBrowseOnline: () -> Unit,
-    onSave: (ref: String, value: String) -> Unit,
+    /** The tolerance in percent of all parts of this kind. */
+    usualTolerance: String,
+    onSave: (ref: String, value: String, tolerance: String) -> Unit,
 ) {
     val def = part.def
     var ref by remember(part.id) { mutableStateOf(part.ref) }
     var value by remember(part.id) { mutableStateOf(part.value.ifBlank { if (def.editor == ValueEditor.MODEL) def.defaultValue else part.value }) }
     var source by remember(part.id) { mutableStateOf(SourceSpec.parse(part.value)) }
+    var tolerance by remember(part.id) { mutableStateOf(part.tolerance) }
     val unit = if (part.kind == PartKind.CURRENT) "A" else "V"
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -330,6 +335,8 @@ fun PartEditorSheet(
                     }
                 }
             }
+            val spec = if (def.editor == ValueEditor.SOURCE) source.toSpice() else value
+            if (Variations.valueOf(part.copy(value = spec)) != null) ToleranceField(tolerance, usualTolerance) { tolerance = it }
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 8.dp).navigationBarsPadding(),
                 horizontalArrangement = Arrangement.End,
@@ -342,11 +349,32 @@ fun PartEditorSheet(
                         ValueEditor.LABEL -> value.trim().ifEmpty { "net" }
                         else -> value
                     }
-                    onSave(if (part.kind == PartKind.LABEL) newValue else ref, newValue)
+                    onSave(if (part.kind == PartKind.LABEL) newValue else ref, newValue, tolerance)
                 }) { Text("Save") }
             }
         }
     }
+}
+
+/** The tolerance of one part, empty for the [usual] one of its kind. */
+@Composable
+internal fun ToleranceField(value: String, usual: String, onChange: (String) -> Unit) {
+    val wrong = value.isNotBlank() && (Variations.percent(value) ?: -1.0) < 0
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text("Tolerance ± %") },
+        supportingText = {
+            Text(
+                if (wrong) "Not a number. ${usual.ifBlank { "0" }} % counts instead."
+                else "For runs with tolerances. Leave it empty for ${usual.ifBlank { "0" }} %, as for all parts of this kind.",
+            )
+        },
+        isError = wrong,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 /** An electronic load's settings, as on a bench load's front panel. */
@@ -542,6 +570,8 @@ fun AnalysisSheet(
     sourceNames: List<String>,
     /** Reference and value of the parts that a sweep can change. */
     sweepable: List<Pair<String, Double>>,
+    /** Reference and tolerance of the parts that have one of their own. */
+    ownTolerances: List<Pair<String, String>>,
     /** The probed net to measure noise at, by the name of the noise source. */
     probedNet: (String) -> String?,
     onDismiss: () -> Unit,
@@ -564,7 +594,7 @@ fun AnalysisSheet(
                 ConnectedChoice(types.map { it.second }, types.indexOfFirst { it.first == draft.type }) {
                     // The sheet's own source, if the one that was chosen is not on it.
                     fun known(name: String) = if (sourceNames.any { s -> s.equals(name, true) }) name else sourceNames.firstOrNull() ?: name
-                    draft = draft.copy(type = types[it].first, dcSource = known(draft.dcSource), noiseSource = known(draft.noiseSource))
+                    draft = draft.copy(type = types[it].first, dcSource = if (draft.dcSource == SWEEP_TEMPERATURE) SWEEP_TEMPERATURE else known(draft.dcSource), noiseSource = known(draft.noiseSource))
                 }
                 Text(draft.type.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 when (draft.type) {
@@ -585,7 +615,15 @@ fun AnalysisSheet(
                     }
                     AnalysisType.AC -> FrequencySweep(draft) { draft = it }
                     AnalysisType.DC -> {
-                        SourcePicker("Sweep", draft.dcSource, sourceNames) { draft = draft.copy(dcSource = it) }
+                        SourcePicker("Sweep", sweepName(draft.dcSource), sourceNames + TEMPERATURE) {
+                            val name = if (it == TEMPERATURE) SWEEP_TEMPERATURE else it
+                            draft = when {
+                                (name == SWEEP_TEMPERATURE) == (draft.dcSource == SWEEP_TEMPERATURE) -> draft.copy(dcSource = name)
+                                // Volts make no sense as degrees, nor the other way around.
+                                name == SWEEP_TEMPERATURE -> draft.copy(dcSource = name, dcStart = "-40", dcStop = "125", dcStep = "1")
+                                else -> AnalysisConfig().let { usual -> draft.copy(dcSource = name, dcStart = usual.dcStart, dcStop = usual.dcStop, dcStep = usual.dcStep) }
+                            }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             NumberField("Start", draft.dcStart, Modifier.weight(1f)) { draft = draft.copy(dcStart = it) }
                             NumberField("Stop", draft.dcStop, Modifier.weight(1f)) { draft = draft.copy(dcStop = it) }
@@ -612,7 +650,9 @@ fun AnalysisSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                RepeatSettings(draft, sweepable) { draft = it }
+                val swept = (draft.type == AnalysisType.DC && draft.dcSource == SWEEP_TEMPERATURE) || (draft.repeat == Repeat.SWEEP && draft.sweepPart == SWEEP_TEMPERATURE)
+                if (!swept) TemperatureField(draft.temperature) { draft = draft.copy(temperature = it) }
+                RepeatSettings(draft, sweepable, ownTolerances) { draft = it }
             } else {
                 Text(
                     "Analyses come from the netlist itself (.tran, .ac, .dc, .op, .noise, .step and .control blocks).",
@@ -632,11 +672,31 @@ fun AnalysisSheet(
     }
 }
 
-/** Whether to run once, for several values of a part, or with every part within its tolerance. */
+private const val TEMPERATURE = "Temperature"
+
+private fun sweepName(name: String) = if (name == SWEEP_TEMPERATURE) TEMPERATURE else name
+
 @Composable
-private fun RepeatSettings(draft: AnalysisConfig, sweepable: List<Pair<String, Double>>, onChange: (AnalysisConfig) -> Unit) {
+internal fun TemperatureField(value: String, onChange: (String) -> Unit) {
+    val wrong = value.isNotBlank() && Temperature.parse(value) == null
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text("Temperature (°C)") },
+        isError = wrong,
+        supportingText = { Text(if (wrong) "Not a temperature in °C." else "27 when empty. Diodes and transistors change with it, and a resistor does with a coefficient: 10k tc1=0.004.") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** Whether to run once, for several values of a part or the temperature, or with every part within its tolerance. */
+@Composable
+internal fun RepeatSettings(draft: AnalysisConfig, sweepable: List<Pair<String, Double>>, ownTolerances: List<Pair<String, String>>, onChange: (AnalysisConfig) -> Unit) {
     Text("Runs", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
     fun sweepOf(ref: String): AnalysisConfig {
+        if (ref == SWEEP_TEMPERATURE) return draft.copy(repeat = Repeat.SWEEP, sweepPart = ref, sweepFrom = "-40", sweepTo = "85")
         val value = sweepable.firstOrNull { it.first == ref }?.second ?: return draft.copy(repeat = Repeat.SWEEP, sweepPart = ref)
         return draft.copy(
             repeat = Repeat.SWEEP, sweepPart = ref,
@@ -648,20 +708,18 @@ private fun RepeatSettings(draft: AnalysisConfig, sweepable: List<Pair<String, D
         Repeat.SWEEP -> 1
         else -> 2
     }
-    ConnectedChoice(listOf("Once", "Sweep a part", "Tolerances"), choice) {
+    ConnectedChoice(listOf("Once", "Sweep", "Tolerances"), choice) {
         when (it) {
             0 -> onChange(draft.copy(repeat = Repeat.ONCE))
-            1 -> onChange(if (sweepable.any { p -> p.first == draft.sweepPart }) draft.copy(repeat = Repeat.SWEEP) else sweepOf(sweepable.firstOrNull()?.first ?: ""))
+            1 -> onChange(if (draft.sweepPart == SWEEP_TEMPERATURE || sweepable.any { p -> p.first == draft.sweepPart }) draft.copy(repeat = Repeat.SWEEP) else sweepOf(sweepable.firstOrNull()?.first ?: SWEEP_TEMPERATURE))
             else -> if (choice != 2) onChange(draft.copy(repeat = Repeat.TOLERANCE))
         }
     }
     when (draft.repeat) {
         Repeat.ONCE -> {}
-        Repeat.SWEEP -> if (sweepable.isEmpty()) {
-            Text("A sweep needs a resistor, capacitor, inductor or source with a number as its value.")
-        } else {
+        Repeat.SWEEP -> {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                SourcePicker("Sweep", draft.sweepPart, sweepable.map { it.first }) { onChange(sweepOf(it)) }
+                SourcePicker("Sweep", sweepName(draft.sweepPart), sweepable.map { it.first } + TEMPERATURE) { onChange(sweepOf(if (it == TEMPERATURE) SWEEP_TEMPERATURE else it)) }
                 NumberField("Runs", draft.sweepPoints.toString(), Modifier.weight(1f)) { text ->
                     onChange(draft.copy(sweepPoints = text.filter(Char::isDigit).toIntOrNull()?.coerceIn(1, Variations.MAX_RUNS) ?: draft.sweepPoints))
                 }
@@ -670,7 +728,7 @@ private fun RepeatSettings(draft: AnalysisConfig, sweepable: List<Pair<String, D
                 NumberField("From", draft.sweepFrom, Modifier.weight(1f)) { onChange(draft.copy(sweepFrom = it)) }
                 NumberField("To", draft.sweepTo, Modifier.weight(1f)) { onChange(draft.copy(sweepTo = it)) }
             }
-            ConnectedChoice(listOf("Even steps", "Even ratios"), if (draft.sweepLog) 1 else 0) { onChange(draft.copy(sweepLog = it == 1)) }
+            if (draft.sweepPart != SWEEP_TEMPERATURE) ConnectedChoice(listOf("Even steps", "Even ratios"), if (draft.sweepLog) 1 else 0) { onChange(draft.copy(sweepLog = it == 1)) }
         }
         Repeat.TOLERANCE, Repeat.LIMITS -> {
             ConnectedChoice(listOf("At random", "At the limits"), if (draft.repeat == Repeat.LIMITS) 1 else 0) {
@@ -692,6 +750,11 @@ private fun RepeatSettings(draft: AnalysisConfig, sweepable: List<Pair<String, D
                 NumberField("Inductors ± %", draft.toleranceL, Modifier.weight(1f)) { onChange(draft.copy(toleranceL = it)) }
                 NumberField("Sources ± %", draft.toleranceSource, Modifier.weight(1f)) { onChange(draft.copy(toleranceSource = it)) }
             }
+            Text(
+                if (ownTolerances.isEmpty()) "A part can have a tolerance of its own: open it on the sheet."
+                else "With one of their own: " + ownTolerances.joinToString { (ref, percent) -> "$ref ± ${percent.trim().removeSuffix("%").trim()} %" } + ".",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             if (draft.repeat == Repeat.TOLERANCE) {
                 NumberField("Runs", draft.toleranceRuns.toString()) { text ->
                     onChange(draft.copy(toleranceRuns = text.filter(Char::isDigit).toIntOrNull()?.coerceIn(1, Variations.MAX_RUNS) ?: draft.toleranceRuns))

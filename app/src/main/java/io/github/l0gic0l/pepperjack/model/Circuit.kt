@@ -78,6 +78,8 @@ data class Part(
     val symbol: CustomSymbol? = null,
     /** What an ammeter or voltmeter reads while live simulating. */
     val meter: MeterMode = MeterMode.NOW,
+    /** In percent, in place of the one for all parts of its kind; empty without one of its own. */
+    val tolerance: String = "",
 ) {
     val origin: GridPoint get() = GridPoint(x, y)
 }
@@ -144,6 +146,9 @@ enum class Repeat {
     LIMITS,
 }
 
+/** Stands for the temperature where a source or a part is swept; ngspice knows it by this name too. */
+const val SWEEP_TEMPERATURE = "TEMP"
+
 @Serializable
 data class AnalysisConfig(
     val type: AnalysisType = AnalysisType.TRAN,
@@ -169,12 +174,14 @@ data class AnalysisConfig(
     val sweepTo: String = "",
     val sweepPoints: Int = 5,
     val sweepLog: Boolean = false,
-    /** Tolerances in percent, by kind of part. */
+    /** Tolerances in percent, by kind of part, for the parts without one of their own. */
     val toleranceR: String = "5",
     val toleranceC: String = "10",
     val toleranceL: String = "10",
     val toleranceSource: String = "0",
     val toleranceRuns: Int = 30,
+    /** In °C; empty for the 27 °C that models are specified at. */
+    val temperature: String = "",
 ) {
     /** [probedNet] is the net [noiseOutput] stands for when it is empty. */
     fun toSpice(probedNet: String = "out"): String = when (type) {

@@ -1,0 +1,3 @@
+Temperature. Set how warm a circuit is, draw its voltages over the temperature with a DC sweep, or repeat any analysis at several temperatures: all in the simulation settings. New example: a diode as a thermometer.
+
+A tolerance of its own for a single part. Open a resistor, capacitor, inductor or source on the sheet and type how far off it may be, say 0.1 % for the one precision resistor of a divider. Runs with tolerances use it in place of the one for all parts of that kind.

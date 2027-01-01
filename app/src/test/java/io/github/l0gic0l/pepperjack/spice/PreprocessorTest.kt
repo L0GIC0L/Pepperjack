@@ -74,6 +74,15 @@ class PreprocessorTest {
     }
 
     @Test
+    fun stepsTheTemperature() {
+        val warnings = mutableListOf<String>()
+        val runs = StepSweep.expand("* t\n.temp 50\nR1 a 0 1k\n.step temp -40 85 125\n.end\n", warnings)
+        assertEquals(listOf("-40 °C", "85 °C"), runs.map { it.label })
+        assertEquals("* t\n.temp 85\nR1 a 0 1k\n.end", runs[1].netlist.trim())
+        assertTrue(warnings.toString(), warnings.isEmpty())
+    }
+
+    @Test
     fun appendsMissingEnd() {
         val deck = Preprocessor.prepare("* t\nR1 a 0 1k\n.op", SpiceDialect.NGSPICE)
         assertTrue(deck.runs.single().netlist.trimEnd().endsWith(".end"))

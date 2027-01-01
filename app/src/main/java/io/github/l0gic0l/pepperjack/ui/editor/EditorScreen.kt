@@ -482,6 +482,7 @@ fun EditorScreen(
                 .filter { it.kind == PartKind.VOLTAGE || it.kind == PartKind.CURRENT }
                 .map { Netlister.spiceName(it) },
             sweepable = remember(circuit.schematic) { Variations.sweepable(circuit.schematic.parts).map { it.ref to Variations.valueOf(it)!! } },
+            ownTolerances = remember(circuit.schematic) { Variations.sweepable(circuit.schematic.parts).filter { it.tolerance.isNotBlank() }.map { it.ref to it.tolerance } },
             probedNet = remember(circuit.schematic) {
                 val netlist = Netlister.netlist(circuit.copy(analysis = AnalysisConfig()))
                 val lookup = { source: String -> Netlister.probedNet(circuit.schematic, netlist.probeVectors, netlist.pinNets, source) }
@@ -516,8 +517,9 @@ fun EditorScreen(
                 libraryFiles.flatMap { it.models },
                 onDismiss = { viewModel.openEditor(null) },
                 onBrowseOnline = { onBrowseModels(part.kind.name) },
-            ) { ref, value ->
-                viewModel.updatePart(part.id, ref, value)
+                usualTolerance = Variations.usualTolerance(circuit.analysis, part),
+            ) { ref, value, tolerance ->
+                viewModel.updatePart(part.id, ref, value, tolerance)
                 viewModel.openEditor(null)
             }
         }

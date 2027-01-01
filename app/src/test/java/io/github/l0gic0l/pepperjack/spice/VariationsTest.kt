@@ -6,6 +6,7 @@ import io.github.l0gic0l.pepperjack.model.CircuitKind
 import io.github.l0gic0l.pepperjack.model.Part
 import io.github.l0gic0l.pepperjack.model.PartKind
 import io.github.l0gic0l.pepperjack.model.Repeat
+import io.github.l0gic0l.pepperjack.model.SWEEP_TEMPERATURE
 import io.github.l0gic0l.pepperjack.model.Schematic
 import io.github.l0gic0l.pepperjack.model.SpiceDialect
 import org.junit.Assert.assertEquals
@@ -55,6 +56,31 @@ class VariationsTest {
     }
 
     @Test
+    fun theTemperatureIsSwept() {
+        val config = AnalysisConfig(repeat = Repeat.SWEEP, sweepPart = SWEEP_TEMPERATURE, sweepFrom = "-40 °C", sweepTo = "85", sweepPoints = 3)
+        val cold = circuit(config).let { it.copy(schematic = it.schematic.copy(directives = ".temp 50\n.options reltol=1e-4")) }
+        val runs = Variations.of(cold).variants
+        assertEquals(listOf("-40 °C", "22.5 °C", "85 °C"), runs.map { it.label })
+        val lines = runs.map { run -> Netlister.netlist(run.circuit).text.lines().filter { it.startsWith(".temp") || it.startsWith(".options") } }
+        assertEquals(listOf("-40", "22.5", "85").map { listOf(".temp $it", ".options reltol=1e-4") }, lines)
+        val impossible = Variations.of(circuit(config.copy(sweepFrom = "-300")))
+        assertNull(impossible.variants.single().label)
+        assertEquals(1, impossible.warnings.size)
+    }
+
+    @Test
+    fun aCircuitHasATemperature() {
+        fun of(temperature: String, directives: String = "") = Netlister.netlist(circuit(AnalysisConfig(temperature = temperature)).let { it.copy(schematic = it.schematic.copy(directives = directives)) })
+        fun lines(result: NetlistResult) = result.text.lines().filter { it.startsWith(".temp") }
+        assertEquals(emptyList<String>(), lines(of("")))
+        assertEquals(listOf(".temp 85"), lines(of("85C")))
+        // As with the analysis, a directive is in charge.
+        assertEquals(listOf(".temp 50"), lines(of("85", ".temp 50")))
+        assertEquals(emptyList<String>(), lines(of("warm")))
+        assertEquals(1, of("warm").warnings.size - of("").warnings.size)
+    }
+
+    @Test
     fun aSweepThatMakesNoSenseRunsOnce() {
         val config = AnalysisConfig(repeat = Repeat.SWEEP, sweepPart = "R9", sweepFrom = "1", sweepTo = "2")
         for (c in listOf(config, config.copy(sweepPart = "R1", sweepTo = "x"), config.copy(sweepPart = "R1", sweepFrom = "0", sweepLog = true))) {
@@ -88,6 +114,17 @@ class VariationsTest {
         )
         assertEquals(4, runs.size)
         assertEquals(1, Variations.of(circuit(AnalysisConfig(repeat = Repeat.LIMITS, toleranceR = "0", toleranceC = "0", toleranceL = ""))).warnings.size)
+    }
+
+    @Test
+    fun aPartsOwnToleranceCounts() {
+        val own = mapOf("R1" to "0.1%", "L1" to "0", "V1" to "x")
+        val config = AnalysisConfig(repeat = Repeat.LIMITS, toleranceR = "10", toleranceC = "0", toleranceL = "50", toleranceSource = "20")
+        val c = circuit(config).let { c -> c.copy(schematic = c.schematic.copy(parts = c.schematic.parts.map { it.copy(tolerance = own[it.ref] ?: "") })) }
+        val runs = Variations.of(c).variants.drop(1)
+        // What is no number counts as none of its own.
+        assertEquals(setOf("9.99k" to "DC 4 AC 1", "10.01k" to "DC 4 AC 1", "9.99k" to "DC 6 AC 1", "10.01k" to "DC 6 AC 1"), runs.map { values(it, "R1") to values(it, "V1") }.toSet())
+        assertTrue(runs.all { values(it, "L1") == "2.2Meg" })
     }
 
     @Test
