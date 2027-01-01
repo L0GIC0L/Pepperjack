@@ -146,6 +146,9 @@ enum class Repeat {
     LIMITS,
 }
 
+/** Stands for the temperature where a source or a part is swept; ngspice knows it by this name too. */
+const val SWEEP_TEMPERATURE = "TEMP"
+
 @Serializable
 data class AnalysisConfig(
     val type: AnalysisType = AnalysisType.TRAN,
@@ -177,6 +180,8 @@ data class AnalysisConfig(
     val toleranceL: String = "10",
     val toleranceSource: String = "0",
     val toleranceRuns: Int = 30,
+    /** In °C; empty for the 27 °C that models are specified at. */
+    val temperature: String = "",
 ) {
     /** [probedNet] is the net [noiseOutput] stands for when it is empty. */
     fun toSpice(probedNet: String = "out"): String = when (type) {

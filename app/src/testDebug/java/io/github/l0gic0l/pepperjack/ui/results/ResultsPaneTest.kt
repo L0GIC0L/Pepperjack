@@ -21,6 +21,7 @@ import io.github.l0gic0l.pepperjack.model.AnalysisType
 import io.github.l0gic0l.pepperjack.model.Part
 import io.github.l0gic0l.pepperjack.model.PartKind
 import io.github.l0gic0l.pepperjack.model.Repeat
+import io.github.l0gic0l.pepperjack.model.SWEEP_TEMPERATURE
 import io.github.l0gic0l.pepperjack.model.SpiceDialect
 import io.github.l0gic0l.pepperjack.sim.Noise
 import io.github.l0gic0l.pepperjack.sim.NoiseTotals
@@ -209,7 +210,7 @@ class ResultsPaneTest {
                 AnalysisSheet(AnalysisConfig(), null, SpiceDialect.Default, true, listOf("V1"), listOf("R1" to 4700.0, "C1" to 1e-6), listOf("R1" to "0.1 %", "C1" to "20"), { "out" }, {}) { config, _ -> applied = config }
             }
         }
-        compose.onNodeWithText("Sweep a part").performScrollTo().performClick()
+        compose.onNodeWithText("Sweep").performScrollTo().performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Apply").performScrollTo()
         compose.waitForIdle()
@@ -224,6 +225,32 @@ class ResultsPaneTest {
         picture("sheet-tolerances")
         compose.onNodeWithText("Apply").performClick()
         assertEquals(Repeat.TOLERANCE, applied?.repeat)
+    }
+
+    @Test
+    fun theTemperatureIsSetAndSwept() {
+        var applied: AnalysisConfig? = null
+        compose.setContent {
+            PepperjackTheme(UiPrefs(theme = ThemeMode.LIGHT, dynamicColor = false)) {
+                AnalysisSheet(AnalysisConfig(type = AnalysisType.DC), null, SpiceDialect.Default, true, listOf("V1"), listOf("R1" to 4700.0), emptyList(), { "out" }, {}) { config, _ -> applied = config }
+            }
+        }
+        compose.onNodeWithText("Temperature (°C)").performScrollTo().performTextInput("85")
+        compose.waitForIdle()
+        picture("sheet-temperature")
+        compose.onNodeWithText("Apply").performScrollTo().performClick()
+        assertEquals(".dc V1 0 5 0.1", applied!!.toSpice())
+        assertEquals("85", applied!!.temperature)
+        compose.onNodeWithText("Sweep V1").performScrollTo().performClick()
+        compose.onNodeWithText("Temperature").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(".dc TEMP -40 125 1").assertExists()
+        // The sweep sets it, so there is nothing to type.
+        compose.onNodeWithText("Temperature (°C)").assertDoesNotExist()
+        compose.onNodeWithText("Apply").performScrollTo()
+        picture("sheet-temperature-sweep")
+        compose.onNodeWithText("Apply").performClick()
+        assertEquals(SWEEP_TEMPERATURE, applied!!.dcSource)
     }
 
     @Test

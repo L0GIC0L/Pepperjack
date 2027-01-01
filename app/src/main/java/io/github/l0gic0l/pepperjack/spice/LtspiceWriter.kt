@@ -103,6 +103,7 @@ object LtspiceWriter {
 
         val directives = buildList {
             netlist.analysis?.let { add(if (labelled.analysis.type == AnalysisType.NOISE) it.removeSuffix(" 1") else it) }
+            netlist.temperature?.let { add(it) }
             if (schematic.directives.isNotBlank()) add(spice(schematic.directives.trim()))
             if (idealOpAmp) add(".lib opamp.sub")
             netlist.includes.forEach { add(".include $it") }

@@ -5,6 +5,7 @@ import io.github.l0gic0l.pepperjack.model.Circuit
 import io.github.l0gic0l.pepperjack.model.Part
 import io.github.l0gic0l.pepperjack.model.PartKind
 import io.github.l0gic0l.pepperjack.model.Repeat
+import io.github.l0gic0l.pepperjack.model.SWEEP_TEMPERATURE
 import io.github.l0gic0l.pepperjack.util.Si
 import java.util.Locale
 import kotlin.math.pow
@@ -15,7 +16,7 @@ data class Variant(val label: String?, val circuit: Circuit)
 
 data class VariantSet(val variants: List<Variant>, val warnings: List<String> = emptyList())
 
-/** Runs a schematic over and over: with one part's value swept, or with every part somewhere in its tolerance. */
+/** Runs a schematic over and over: with one part's value or the temperature swept, or with every part somewhere in its tolerance. */
 object Variations {
     const val NOMINAL = "Nominal"
     const val MAX_RUNS = 100
@@ -51,6 +52,7 @@ object Variations {
     private fun sweep(circuit: Circuit): VariantSet {
         val config = circuit.analysis
         val once = listOf(Variant(null, circuit))
+        if (config.sweepPart == SWEEP_TEMPERATURE) return temperatures(circuit)
         val part = sweepable(circuit.schematic.parts).firstOrNull { it.ref.equals(config.sweepPart, ignoreCase = true) }
             ?: return VariantSet(once, listOf("There is no part ${config.sweepPart} with a number to sweep; running once."))
         val from = Si.parse(config.sweepFrom)
@@ -65,6 +67,24 @@ object Variations {
                 val value = if (config.sweepLog) from * (to / from).pow(f) else from + (to - from) * f
                 val swept = part.withValue(value)
                 Variant("${part.ref}=${Si.format(value, digits = 3)}", circuit.withParts { if (it.id == part.id) swept else it })
+            },
+        )
+    }
+
+    private fun temperatures(circuit: Circuit): VariantSet {
+        val config = circuit.analysis
+        val from = Temperature.parse(config.sweepFrom)
+        val to = Temperature.parse(config.sweepTo)
+        if (from == null || to == null) {
+            return VariantSet(listOf(Variant(null, circuit)), listOf("The sweep of the temperature needs two numbers of °C to go between; running once."))
+        }
+        // A temperature among the directives would win over each run's own.
+        val schematic = circuit.schematic.copy(directives = Temperature.removeFrom(circuit.schematic.directives))
+        val points = config.sweepPoints.coerceIn(2, MAX_RUNS)
+        return VariantSet(
+            (0 until points).map { i ->
+                val value = from + (to - from) * i / (points - 1)
+                Variant(Si.format(value, "°C", digits = 4), circuit.copy(schematic = schematic, analysis = config.copy(temperature = Temperature.spice(value))))
             },
         )
     }

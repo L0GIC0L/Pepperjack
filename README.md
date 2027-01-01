@@ -265,6 +265,9 @@ Pepperjack also fills two LTspice gaps that ngspice has:
   of it (worst case). There is a tolerance for each kind of part, and a part can
   have one of its own. The circuit as drawn stays on top of the spread, and the
   cursors, the measurements and the operating point give the lowest and highest.
+- Temperature: set the °C a circuit runs at, sweep it along the axis of a DC
+  sweep, or run any analysis at several temperatures. `.temp` and `.step temp`
+  work as directives too.
 - Compare runs: keep a run with the pin above the plot, change the circuit, and the next
   one is laid over it. Traces are matched by name, so name the nets you compare.
 - Bode plots (magnitude and phase) for AC, an operating-point table, and the

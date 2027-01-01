@@ -43,6 +43,8 @@ data class NetlistResult(
     val includes: List<String> = emptyList(),
     /** The analysis line from the simulation settings, unless a directive has one. */
     val analysis: String? = null,
+    /** The temperature line from the simulation settings, unless a directive has one. */
+    val temperature: String? = null,
 )
 
 /**
@@ -457,6 +459,10 @@ object Netlister {
             }
         }
 
+        val degrees = Temperature.parse(circuit.analysis.temperature)
+        if (degrees == null && circuit.analysis.temperature.isNotBlank()) warnings += "The temperature \"${circuit.analysis.temperature}\" is not a number of °C; using 27."
+        val temperatureLine = degrees?.takeUnless { Temperature.isIn(directives) }?.let { ".temp ${Temperature.spice(it)}" }
+
         noiseSource?.let { source -> elements.replaceAll { if (it.isSource(source)) withAc(it) else it } }
         val text = buildString {
             appendLine("* ${circuit.name}")
@@ -482,12 +488,13 @@ object Netlister {
             }
             appendLine()
             analysisLine?.let { appendLine(it) }
+            temperatureLine?.let { appendLine(it) }
             if (directives.isNotBlank()) appendLine(directives)
             appendLine(".end")
         }
         return NetlistResult(
             text, warnings.distinct(), probeVectors, pinNets, pinCurrents, liveAnalysis,
-            elementsOf.mapValues { elements.slice(it.value) }, builtIns.toList(), includes.toList(), analysisLine,
+            elementsOf.mapValues { elements.slice(it.value) }, builtIns.toList(), includes.toList(), analysisLine, temperatureLine,
         )
     }
 

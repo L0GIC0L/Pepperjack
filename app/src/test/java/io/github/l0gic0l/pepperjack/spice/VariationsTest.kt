@@ -6,6 +6,7 @@ import io.github.l0gic0l.pepperjack.model.CircuitKind
 import io.github.l0gic0l.pepperjack.model.Part
 import io.github.l0gic0l.pepperjack.model.PartKind
 import io.github.l0gic0l.pepperjack.model.Repeat
+import io.github.l0gic0l.pepperjack.model.SWEEP_TEMPERATURE
 import io.github.l0gic0l.pepperjack.model.Schematic
 import io.github.l0gic0l.pepperjack.model.SpiceDialect
 import org.junit.Assert.assertEquals
@@ -52,6 +53,31 @@ class VariationsTest {
         // What comes with the number stays.
         val source = Variations.of(circuit(config.copy(sweepPart = "V1", sweepFrom = "1", sweepTo = "3"))).variants
         assertEquals(listOf("DC 1 AC 1", "DC 2 AC 1", "DC 3 AC 1"), source.map { values(it, "V1") })
+    }
+
+    @Test
+    fun theTemperatureIsSwept() {
+        val config = AnalysisConfig(repeat = Repeat.SWEEP, sweepPart = SWEEP_TEMPERATURE, sweepFrom = "-40 °C", sweepTo = "85", sweepPoints = 3)
+        val cold = circuit(config).let { it.copy(schematic = it.schematic.copy(directives = ".temp 50\n.options reltol=1e-4")) }
+        val runs = Variations.of(cold).variants
+        assertEquals(listOf("-40 °C", "22.5 °C", "85 °C"), runs.map { it.label })
+        val lines = runs.map { run -> Netlister.netlist(run.circuit).text.lines().filter { it.startsWith(".temp") || it.startsWith(".options") } }
+        assertEquals(listOf("-40", "22.5", "85").map { listOf(".temp $it", ".options reltol=1e-4") }, lines)
+        val impossible = Variations.of(circuit(config.copy(sweepFrom = "-300")))
+        assertNull(impossible.variants.single().label)
+        assertEquals(1, impossible.warnings.size)
+    }
+
+    @Test
+    fun aCircuitHasATemperature() {
+        fun of(temperature: String, directives: String = "") = Netlister.netlist(circuit(AnalysisConfig(temperature = temperature)).let { it.copy(schematic = it.schematic.copy(directives = directives)) })
+        fun lines(result: NetlistResult) = result.text.lines().filter { it.startsWith(".temp") }
+        assertEquals(emptyList<String>(), lines(of("")))
+        assertEquals(listOf(".temp 85"), lines(of("85C")))
+        // As with the analysis, a directive is in charge.
+        assertEquals(listOf(".temp 50"), lines(of("85", ".temp 50")))
+        assertEquals(emptyList<String>(), lines(of("warm")))
+        assertEquals(1, of("warm").warnings.size - of("").warnings.size)
     }
 
     @Test

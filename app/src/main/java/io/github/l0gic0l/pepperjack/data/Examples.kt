@@ -7,6 +7,7 @@ import io.github.l0gic0l.pepperjack.model.CircuitKind
 import io.github.l0gic0l.pepperjack.model.GridPoint
 import io.github.l0gic0l.pepperjack.model.PartKind
 import io.github.l0gic0l.pepperjack.model.Repeat
+import io.github.l0gic0l.pepperjack.model.SWEEP_TEMPERATURE
 import io.github.l0gic0l.pepperjack.model.SpiceDialect
 
 enum class ExampleCategory(val title: String) {
@@ -72,6 +73,7 @@ object Examples {
         Example("Diode clamp", "A 10 V peak-to-peak sine lifted to sit above 0 V", D) { diodeClamp() },
         Example("Voltage doubler", "Two diodes and two capacitors make about 18 V from a 10 V peak", D) { voltageDoubler() },
         Example("Diode I–V curve (XY)", "Sweep a 1N4148 and plot its current against its own voltage", D) { diodeCurveXY() },
+        Example("Diode as a thermometer", "1 mA through a 1N4148 from −40 to 125 °C: its voltage falls by nearly 2 mV per degree", D) { diodeThermometer() },
         // Transistors
         Example("Common-emitter amplifier", "2N3904 with divider bias, gain ≈ −3", T) { commonEmitter() },
         Example("Emitter follower", "Unity-gain buffer: the output follows the 2 V p-p input", T) { emitterFollower() },
@@ -410,6 +412,20 @@ object Examples {
         circuit(
             "Series RLC resonance",
             AnalysisConfig(AnalysisType.AC, acPoints = 200, acStart = "100", acStop = "100k"),
+        )
+    }
+
+    private fun diodeThermometer(): Circuit = Sheet().run {
+        part(PartKind.CURRENT, "I1", 0, 4, rotation = 2, value = "DC 1m")
+        part(PartKind.DIODE, "D1", 8, 0, rotation = 0, value = "1N4148")
+        wire(0, 0, 8, 0)
+        ground(0, 4)
+        ground(8, 4)
+        label(8, 0, "sensor")
+        probe(8, 0)
+        circuit(
+            "Diode as a thermometer",
+            AnalysisConfig(AnalysisType.DC, dcSource = SWEEP_TEMPERATURE, dcStart = "-40", dcStop = "125", dcStep = "1"),
         )
     }
 

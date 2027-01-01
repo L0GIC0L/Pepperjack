@@ -7,10 +7,10 @@ import kotlin.math.log10
 
 enum class Quantity(val unit: String) {
     VOLTAGE("V"), CURRENT("A"), TIME("s"), FREQUENCY("Hz"),
-    VOLTAGE_DENSITY("V/√Hz"), CURRENT_DENSITY("A/√Hz"), OTHER("");
+    VOLTAGE_DENSITY("V/√Hz"), CURRENT_DENSITY("A/√Hz"), TEMPERATURE("°C"), OTHER("");
 
     companion object {
-        /** Maps ngspice's simvectype (SV_TIME = 1, SV_FREQUENCY, SV_VOLTAGE, SV_CURRENT, and the densities). */
+        /** Maps ngspice's simvectype (SV_TIME = 1, SV_FREQUENCY, SV_VOLTAGE, SV_CURRENT, the densities, and SV_TEMP = 14). */
         fun fromSpiceType(type: Int) = when (type) {
             1 -> TIME
             2 -> FREQUENCY
@@ -18,6 +18,7 @@ enum class Quantity(val unit: String) {
             4 -> CURRENT
             5 -> VOLTAGE_DENSITY
             6 -> CURRENT_DENSITY
+            14 -> TEMPERATURE
             else -> OTHER
         }
     }
