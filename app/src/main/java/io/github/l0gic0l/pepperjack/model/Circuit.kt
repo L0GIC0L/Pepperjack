@@ -17,6 +17,10 @@ data class Circuit(
     /** Null means "use the default dialect from Settings". */
     val dialect: SpiceDialect? = null,
     val modifiedAt: Long = 0L,
+    /** The measurements its results show: bits of [io.github.l0gic0l.pepperjack.sim.Measure] for waveforms. */
+    val measures: Int = 0,
+    /** The same for Bode plots, bits of [io.github.l0gic0l.pepperjack.sim.BodeMeasure]. */
+    val bodeMeasures: Int = 0,
 )
 
 /** Integer coordinates on the schematic grid. */

@@ -24,6 +24,7 @@ import io.github.l0gic0l.pepperjack.sim.WaveStats
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -393,28 +394,31 @@ private class ScopeWindow(
 
 /** Picks which measurements the table shows. */
 @Composable
-fun MeasureMenu(mask: Int, onMask: (Int) -> Unit) {
+fun MeasureMenu(mask: Int, labels: List<String> = Measure.entries.map { it.label }, onMask: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         FilterChip(
             selected = mask != 0,
             onClick = { open = true },
-            label = { Text(if (mask == 0) "Measure" else "Measure · ${Measure.fromMask(mask).size}") },
+            label = { Text(if (mask == 0) "Measure" else "Measure · ${mask.countOneBits()}") },
             trailingIcon = { Icon(Icons.Outlined.ArrowDropDown, contentDescription = null, Modifier.size(18.dp)) },
             modifier = Modifier.testTag(SCOPE_MEASURE),
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            Measure.entries.forEach { m ->
-                val on = mask and (1 shl m.ordinal) != 0
-                DropdownMenuItem(
-                    text = { Text(m.label) },
-                    leadingIcon = { Checkbox(checked = on, onCheckedChange = null) },
-                    onClick = { onMask(Measure.toggle(mask, m)) },
-                )
+            // On top, where they are in reach however long the list is.
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = { onMask(0) }, enabled = mask != 0) { Text("Clear all") }
+                TextButton(onClick = { open = false }) { Text("Done") }
             }
             HorizontalDivider()
-            if (mask != 0) DropdownMenuItem(text = { Text("Clear all") }, onClick = { onMask(0); open = false })
-            DropdownMenuItem(text = { Text("Done") }, onClick = { open = false })
+            labels.forEachIndexed { i, label ->
+                val on = mask and (1 shl i) != 0
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    leadingIcon = { Checkbox(checked = on, onCheckedChange = null) },
+                    onClick = { onMask(mask xor (1 shl i)) },
+                )
+            }
         }
     }
 }
@@ -476,7 +480,7 @@ private fun MeasurementTable(
                             ValueCell(Si.formatFixed(vb, unit), cell, style)
                             ValueCell(Si.formatFixed(vb - va, unit), cell, style)
                         }
-                        measures.forEach { m -> ValueCell(Si.formatFixed(stats?.get(m) ?: Double.NaN, m.unit(unit)), cell, style) }
+                        measures.forEach { m -> ValueCell(m.text(stats?.get(m), unit), cell, style) }
                     }
                 }
             }

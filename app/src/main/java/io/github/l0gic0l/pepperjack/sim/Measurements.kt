@@ -1,11 +1,12 @@
 package io.github.l0gic0l.pepperjack.sim
 
+import io.github.l0gic0l.pepperjack.util.Si
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
-/** Automatic measurements, as an oscilloscope offers them. */
+/** Automatic measurements, as an oscilloscope offers them. Circuits keep them by their place here, so new ones go last. */
 enum class Measure(val label: String, val short: String) {
     MEAN("Mean (DC)", "Mean"),
     RMS("RMS", "RMS"),
@@ -15,13 +16,24 @@ enum class Measure(val label: String, val short: String) {
     MAX("Maximum", "Max"),
     FREQUENCY("Frequency", "Freq"),
     PERIOD("Period", "Period"),
+    RISE_TIME("Rise time, 10 to 90 %", "Rise"),
+    FALL_TIME("Fall time, 90 to 10 %", "Fall"),
+    OVERSHOOT("Overshoot", "Oversh."),
     ;
 
     /** The unit a measurement of a waveform in [unit] is in. */
     fun unit(unit: String): String = when (this) {
         FREQUENCY -> "Hz"
-        PERIOD -> "s"
+        PERIOD, RISE_TIME, FALL_TIME -> "s"
+        OVERSHOOT -> "%"
         else -> unit
+    }
+
+    /** [value] of a waveform in [unit], as the tables show it. */
+    fun text(value: Double?, unit: String): String = when {
+        this != OVERSHOOT -> Si.formatFixed(value ?: Double.NaN, unit(unit))
+        value == null || value.isNaN() -> "— %"
+        else -> "%.1f %%".format(value)
     }
 
     companion object {
@@ -41,9 +53,14 @@ class WaveStats(
     val rms: Double,
     /** Repetition rate, or null when the window holds fewer than two full cycles. */
     val frequency: Double?,
+    private val times: List<Double> = emptyList(),
+    private val values: List<Double> = emptyList(),
 ) {
     val peakToPeak: Double get() = max - min
     val acRms: Double get() = sqrt(max(0.0, rms * rms - mean * mean))
+
+    /** Worked out only when asked for, as the scope measures anew for every window. */
+    private val edges: Edges? by lazy { Edges.of(times, values, min, max) }
 
     operator fun get(measure: Measure): Double? = when (measure) {
         Measure.MEAN -> mean
@@ -54,6 +71,9 @@ class WaveStats(
         Measure.MAX -> max
         Measure.FREQUENCY -> frequency
         Measure.PERIOD -> frequency?.let { 1 / it }
+        Measure.RISE_TIME -> edges?.rise
+        Measure.FALL_TIME -> edges?.fall
+        Measure.OVERSHOOT -> edges?.overshoot
     }
 
     companion object {
@@ -126,7 +146,7 @@ class WaveStats(
                 mean = v.first { !it.isNaN() }
                 rms = abs(mean)
             }
-            return WaveStats(vmin, vmax, mean, rms, frequency(t, v, vmin, vmax))
+            return WaveStats(vmin, vmax, mean, rms, frequency(t, v, vmin, vmax), t, v)
         }
 
         /**

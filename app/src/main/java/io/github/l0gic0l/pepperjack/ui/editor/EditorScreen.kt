@@ -426,6 +426,8 @@ fun EditorScreen(
                 progress = progress,
                 traces = state.traces,
                 onToggleTrace = viewModel::toggleTrace,
+                measures = { if (it == PlotKind.AC) circuit.bodeMeasures else circuit.measures },
+                onMeasures = viewModel::setMeasures,
                 onRun = run,
                 onExport = { plots ->
                     pendingCsv = plots

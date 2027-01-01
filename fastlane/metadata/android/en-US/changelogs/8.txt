@@ -1,0 +1,1 @@
+More to measure. A transient gives rise time, fall time and overshoot. An AC sweep gives the highest gain, the bandwidth and its corners, the unity gain frequency, and the phase and gain margin of a loop gain. The measurements you pick are saved with the circuit, so they are there again after every run.
