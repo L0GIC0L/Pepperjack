@@ -5,6 +5,7 @@ something turns out to be slow, ugly or wrong on a real phone.
 
 ## Done
 
+- **0.8.0** A tolerance of its own for a single part.
 - **0.7.0** Measurements kept with a circuit: rise and fall time, overshoot, bandwidth, and gain and phase margin.
 - **0.6.0** Compare runs: keep a run and lay the next one over it.
 - **0.5.0** Share a circuit as a picture, or as an LTspice `.asc` file.
@@ -14,12 +15,11 @@ something turns out to be slow, ugly or wrong on a real phone.
 
 ## Next
 
-- A tolerance of its own for a single part. For now there is one for each kind of part.
+- Temperature as an axis, and as a setting of a circuit.
 
 ## Later
 
 - Subcircuits drawn as a sheet of their own.
-- Temperature as an axis, and as a setting of a circuit.
 - Power and efficiency of each part, and a warning for a part beyond its rating.
 
 ## Maybe

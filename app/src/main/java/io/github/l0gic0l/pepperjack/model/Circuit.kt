@@ -78,6 +78,8 @@ data class Part(
     val symbol: CustomSymbol? = null,
     /** What an ammeter or voltmeter reads while live simulating. */
     val meter: MeterMode = MeterMode.NOW,
+    /** In percent, in place of the one for all parts of its kind; empty without one of its own. */
+    val tolerance: String = "",
 ) {
     val origin: GridPoint get() = GridPoint(x, y)
 }
@@ -169,7 +171,7 @@ data class AnalysisConfig(
     val sweepTo: String = "",
     val sweepPoints: Int = 5,
     val sweepLog: Boolean = false,
-    /** Tolerances in percent, by kind of part. */
+    /** Tolerances in percent, by kind of part, for the parts without one of their own. */
     val toleranceR: String = "5",
     val toleranceC: String = "10",
     val toleranceL: String = "10",

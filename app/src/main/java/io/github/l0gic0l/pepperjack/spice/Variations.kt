@@ -69,16 +69,18 @@ object Variations {
         )
     }
 
-    /** How far off [part] may be, as a part of its value. */
-    private fun AnalysisConfig.toleranceOf(part: Part): Double {
-        val percent = when (part.kind) {
-            PartKind.RESISTOR -> toleranceR
-            PartKind.CAPACITOR -> toleranceC
-            PartKind.INDUCTOR -> toleranceL
-            else -> toleranceSource
-        }
-        return (Si.parse(percent.trim().removeSuffix("%")) ?: 0.0) / 100
+    /** The tolerance in percent that [part] has when it has none of its own. */
+    fun usualTolerance(config: AnalysisConfig, part: Part): String = when (part.kind) {
+        PartKind.RESISTOR -> config.toleranceR
+        PartKind.CAPACITOR -> config.toleranceC
+        PartKind.INDUCTOR -> config.toleranceL
+        else -> config.toleranceSource
     }
+
+    fun percent(text: String): Double? = Si.parse(text.trim().removeSuffix("%").trim())
+
+    /** How far off [part] may be, as a part of its value. */
+    private fun AnalysisConfig.toleranceOf(part: Part): Double = (percent(part.tolerance) ?: percent(usualTolerance(this, part)) ?: 0.0) / 100
 
     private fun tolerance(circuit: Circuit): VariantSet {
         val config = circuit.analysis

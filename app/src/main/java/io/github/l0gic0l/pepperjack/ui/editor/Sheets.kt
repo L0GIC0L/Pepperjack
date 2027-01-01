@@ -207,12 +207,15 @@ fun PartEditorSheet(
     libraryModels: List<LibraryModel>,
     onDismiss: () -> Unit,
     onBrowseOnline: () -> Unit,
-    onSave: (ref: String, value: String) -> Unit,
+    /** The tolerance in percent of all parts of this kind. */
+    usualTolerance: String,
+    onSave: (ref: String, value: String, tolerance: String) -> Unit,
 ) {
     val def = part.def
     var ref by remember(part.id) { mutableStateOf(part.ref) }
     var value by remember(part.id) { mutableStateOf(part.value.ifBlank { if (def.editor == ValueEditor.MODEL) def.defaultValue else part.value }) }
     var source by remember(part.id) { mutableStateOf(SourceSpec.parse(part.value)) }
+    var tolerance by remember(part.id) { mutableStateOf(part.tolerance) }
     val unit = if (part.kind == PartKind.CURRENT) "A" else "V"
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -330,6 +333,8 @@ fun PartEditorSheet(
                     }
                 }
             }
+            val spec = if (def.editor == ValueEditor.SOURCE) source.toSpice() else value
+            if (Variations.valueOf(part.copy(value = spec)) != null) ToleranceField(tolerance, usualTolerance) { tolerance = it }
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 8.dp).navigationBarsPadding(),
                 horizontalArrangement = Arrangement.End,
@@ -342,11 +347,32 @@ fun PartEditorSheet(
                         ValueEditor.LABEL -> value.trim().ifEmpty { "net" }
                         else -> value
                     }
-                    onSave(if (part.kind == PartKind.LABEL) newValue else ref, newValue)
+                    onSave(if (part.kind == PartKind.LABEL) newValue else ref, newValue, tolerance)
                 }) { Text("Save") }
             }
         }
     }
+}
+
+/** The tolerance of one part, empty for the [usual] one of its kind. */
+@Composable
+internal fun ToleranceField(value: String, usual: String, onChange: (String) -> Unit) {
+    val wrong = value.isNotBlank() && (Variations.percent(value) ?: -1.0) < 0
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text("Tolerance ± %") },
+        supportingText = {
+            Text(
+                if (wrong) "Not a number. ${usual.ifBlank { "0" }} % counts instead."
+                else "For runs with tolerances. Leave it empty for ${usual.ifBlank { "0" }} %, as for all parts of this kind.",
+            )
+        },
+        isError = wrong,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 /** An electronic load's settings, as on a bench load's front panel. */
@@ -542,6 +568,8 @@ fun AnalysisSheet(
     sourceNames: List<String>,
     /** Reference and value of the parts that a sweep can change. */
     sweepable: List<Pair<String, Double>>,
+    /** Reference and tolerance of the parts that have one of their own. */
+    ownTolerances: List<Pair<String, String>>,
     /** The probed net to measure noise at, by the name of the noise source. */
     probedNet: (String) -> String?,
     onDismiss: () -> Unit,
@@ -612,7 +640,7 @@ fun AnalysisSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                RepeatSettings(draft, sweepable) { draft = it }
+                RepeatSettings(draft, sweepable, ownTolerances) { draft = it }
             } else {
                 Text(
                     "Analyses come from the netlist itself (.tran, .ac, .dc, .op, .noise, .step and .control blocks).",
@@ -634,7 +662,7 @@ fun AnalysisSheet(
 
 /** Whether to run once, for several values of a part, or with every part within its tolerance. */
 @Composable
-private fun RepeatSettings(draft: AnalysisConfig, sweepable: List<Pair<String, Double>>, onChange: (AnalysisConfig) -> Unit) {
+internal fun RepeatSettings(draft: AnalysisConfig, sweepable: List<Pair<String, Double>>, ownTolerances: List<Pair<String, String>>, onChange: (AnalysisConfig) -> Unit) {
     Text("Runs", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
     fun sweepOf(ref: String): AnalysisConfig {
         val value = sweepable.firstOrNull { it.first == ref }?.second ?: return draft.copy(repeat = Repeat.SWEEP, sweepPart = ref)
@@ -692,6 +720,11 @@ private fun RepeatSettings(draft: AnalysisConfig, sweepable: List<Pair<String, D
                 NumberField("Inductors ± %", draft.toleranceL, Modifier.weight(1f)) { onChange(draft.copy(toleranceL = it)) }
                 NumberField("Sources ± %", draft.toleranceSource, Modifier.weight(1f)) { onChange(draft.copy(toleranceSource = it)) }
             }
+            Text(
+                if (ownTolerances.isEmpty()) "A part can have a tolerance of its own: open it on the sheet."
+                else "With one of their own: " + ownTolerances.joinToString { (ref, percent) -> "$ref ± ${percent.trim().removeSuffix("%").trim()} %" } + ".",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             if (draft.repeat == Repeat.TOLERANCE) {
                 NumberField("Runs", draft.toleranceRuns.toString()) { text ->
                     onChange(draft.copy(toleranceRuns = text.filter(Char::isDigit).toIntOrNull()?.coerceIn(1, Variations.MAX_RUNS) ?: draft.toleranceRuns))

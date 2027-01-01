@@ -91,6 +91,17 @@ class VariationsTest {
     }
 
     @Test
+    fun aPartsOwnToleranceCounts() {
+        val own = mapOf("R1" to "0.1%", "L1" to "0", "V1" to "x")
+        val config = AnalysisConfig(repeat = Repeat.LIMITS, toleranceR = "10", toleranceC = "0", toleranceL = "50", toleranceSource = "20")
+        val c = circuit(config).let { c -> c.copy(schematic = c.schematic.copy(parts = c.schematic.parts.map { it.copy(tolerance = own[it.ref] ?: "") })) }
+        val runs = Variations.of(c).variants.drop(1)
+        // What is no number counts as none of its own.
+        assertEquals(setOf("9.99k" to "DC 4 AC 1", "10.01k" to "DC 4 AC 1", "9.99k" to "DC 6 AC 1", "10.01k" to "DC 6 AC 1"), runs.map { values(it, "R1") to values(it, "V1") }.toSet())
+        assertTrue(runs.all { values(it, "L1") == "2.2Meg" })
+    }
+
+    @Test
     fun runsMultiplyWithAStep() {
         val step = "* t\nR1 a 0 {R}\nV1 a 0 1\n.step param R list 1 2\n.op\n.end\n"
         val deck = Preprocessor.prepare(listOf("A" to step, "B" to step), SpiceDialect.LTSPICE)

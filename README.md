@@ -262,7 +262,8 @@ Pepperjack also fills two LTspice gaps that ngspice has:
   overlaid.
 - Tolerances: up to 100 runs with the resistors, capacitors, inductors and DC
   sources at random values within their tolerance (Monte Carlo), or at the ends
-  of it (worst case). The circuit as drawn stays on top of the spread, and the
+  of it (worst case). There is a tolerance for each kind of part, and a part can
+  have one of its own. The circuit as drawn stays on top of the spread, and the
   cursors, the measurements and the operating point give the lowest and highest.
 - Compare runs: keep a run with the pin above the plot, change the circuit, and the next
   one is laid over it. Traces are matched by name, so name the nets you compare.

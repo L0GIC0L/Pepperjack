@@ -12,11 +12,14 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import io.github.l0gic0l.pepperjack.data.ThemeMode
 import io.github.l0gic0l.pepperjack.data.UiPrefs
 import io.github.l0gic0l.pepperjack.model.AnalysisConfig
 import io.github.l0gic0l.pepperjack.model.AnalysisType
+import io.github.l0gic0l.pepperjack.model.Part
+import io.github.l0gic0l.pepperjack.model.PartKind
 import io.github.l0gic0l.pepperjack.model.Repeat
 import io.github.l0gic0l.pepperjack.model.SpiceDialect
 import io.github.l0gic0l.pepperjack.sim.Noise
@@ -27,6 +30,7 @@ import io.github.l0gic0l.pepperjack.sim.Quantity
 import io.github.l0gic0l.pepperjack.sim.SimulationResult
 import io.github.l0gic0l.pepperjack.sim.Vector
 import io.github.l0gic0l.pepperjack.ui.editor.AnalysisSheet
+import io.github.l0gic0l.pepperjack.ui.editor.PartEditorSheet
 import io.github.l0gic0l.pepperjack.ui.theme.PepperjackTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -121,7 +125,7 @@ class ResultsPaneTest {
         var applied: AnalysisConfig? = null
         compose.setContent {
             PepperjackTheme(UiPrefs(theme = ThemeMode.LIGHT, dynamicColor = false)) {
-                AnalysisSheet(AnalysisConfig(), null, SpiceDialect.Default, true, listOf("VIN", "VCC"), listOf("R1" to 4700.0, "C1" to 1e-6), { "n003" }, {}) { config, _ -> applied = config }
+                AnalysisSheet(AnalysisConfig(), null, SpiceDialect.Default, true, listOf("VIN", "VCC"), listOf("R1" to 4700.0, "C1" to 1e-6), emptyList(), { "n003" }, {}) { config, _ -> applied = config }
             }
         }
         compose.onNodeWithText("Noise").performClick()
@@ -202,7 +206,7 @@ class ResultsPaneTest {
         var applied: AnalysisConfig? = null
         compose.setContent {
             PepperjackTheme(UiPrefs(theme = ThemeMode.LIGHT, dynamicColor = false)) {
-                AnalysisSheet(AnalysisConfig(), null, SpiceDialect.Default, true, listOf("V1"), listOf("R1" to 4700.0, "C1" to 1e-6), { "out" }, {}) { config, _ -> applied = config }
+                AnalysisSheet(AnalysisConfig(), null, SpiceDialect.Default, true, listOf("V1"), listOf("R1" to 4700.0, "C1" to 1e-6), listOf("R1" to "0.1 %", "C1" to "20"), { "out" }, {}) { config, _ -> applied = config }
             }
         }
         compose.onNodeWithText("Sweep a part").performScrollTo().performClick()
@@ -216,9 +220,26 @@ class ResultsPaneTest {
         compose.waitForIdle()
         compose.onNodeWithText("Apply").performScrollTo()
         compose.waitForIdle()
+        compose.onNodeWithText("With one of their own: R1 ± 0.1 %, C1 ± 20 %.").assertExists()
         picture("sheet-tolerances")
         compose.onNodeWithText("Apply").performClick()
         assertEquals(Repeat.TOLERANCE, applied?.repeat)
+    }
+
+    @Test
+    fun aPartGetsAToleranceOfItsOwn() {
+        var saved = ""
+        compose.setContent {
+            PepperjackTheme(UiPrefs(theme = ThemeMode.LIGHT, dynamicColor = false)) {
+                PartEditorSheet(Part(1, PartKind.RESISTOR, "R1", 0, 0, value = "10k"), emptyList(), {}, {}, "5") { ref, value, tolerance -> saved = "$ref $value $tolerance" }
+            }
+        }
+        compose.onNodeWithText("For runs with tolerances. Leave it empty for 5 %, as for all parts of this kind.").assertExists()
+        compose.onNodeWithText("Tolerance ± %").performTextInput("0.1")
+        compose.waitForIdle()
+        picture("sheet-part")
+        compose.onNodeWithText("Save").performScrollTo().performClick()
+        assertEquals("R1 10k 0.1", saved)
     }
 
     @Test

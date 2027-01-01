@@ -475,8 +475,8 @@ class EditorViewModel(private val container: AppContainer, private val circuitId
         s.copy(parts = s.parts.filter { it.id != id }, probes = s.probes.filterNot { it.type == ProbeType.CURRENT && it.partId == id })
     }
 
-    fun updatePart(id: Long, ref: String, value: String) = edit { s ->
-        s.copy(parts = s.parts.map { if (it.id == id) it.copy(ref = ref.trim().ifEmpty { it.ref }, value = value.trim()) else it })
+    fun updatePart(id: Long, ref: String, value: String, tolerance: String) = edit { s ->
+        s.copy(parts = s.parts.map { if (it.id == id) it.copy(ref = ref.trim().ifEmpty { it.ref }, value = value.trim(), tolerance = tolerance.trim().takeIf { t -> Variations.percent(t) != null && !t.startsWith("-") } ?: "") else it })
     }
 
     /** Adds or removes the current probe on [partId]. */
